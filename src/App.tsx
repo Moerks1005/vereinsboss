@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Building2,
   LayoutDashboard,
+  Moon,
+  Sun,
   Trophy,
   UserPlus,
   Users,
@@ -43,6 +45,28 @@ import { ClubView } from './components/ClubView';
 import { APP_VERSION } from './version';
 
 type TabId = 'dashboard' | 'leagues' | 'squad' | 'recruiting' | 'club';
+type ThemeMode = 'light' | 'dark';
+
+const THEME_STORAGE_KEY = 'vereinsboss_theme';
+
+function getInitialTheme(): ThemeMode {
+  try {
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (stored === 'light' || stored === 'dark') {
+      return stored;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  if (
+    typeof window !== 'undefined' &&
+    window.matchMedia &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches
+  ) {
+    return 'dark';
+  }
+  return 'light';
+}
 
 interface ToastState {
   message: string;
@@ -58,6 +82,7 @@ const NAV_ITEMS: { id: TabId; label: string; icon: typeof LayoutDashboard }[] = 
 ];
 
 export default function App() {
+  const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
   const [gameState, setGameState] = useState<GameState | null>(() => loadGameState());
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [recruitTargetClubId, setRecruitTargetClubId] = useState<string | null>(null);
@@ -65,6 +90,23 @@ export default function App() {
     loadGameState() ? { message: `Vereinsboss ${APP_VERSION} gestartet` } : null,
   );
   const toastTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, theme);
+    } catch {
+      // ignore storage errors
+    }
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', theme === 'dark' ? '#0d1311' : '#0f3d2e');
+    }
+  }, [theme]);
+
+  const handleToggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
 
   const showToast = useCallback((message: string, isError = false) => {
     setToast({ message, isError });
@@ -263,7 +305,13 @@ export default function App() {
   }, []);
 
   if (!gameState) {
-    return <NewGameWizard onStartCareer={handleStartCareer} />;
+    return (
+      <NewGameWizard
+        onStartCareer={handleStartCareer}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+      />
+    );
   }
 
   const userClub = gameState.clubs[gameState.userClubId];
@@ -271,77 +319,102 @@ export default function App() {
   const trialistCount = gameState.trialists.length;
 
   return (
-    <div className="app-shell">
-      {/* Desktop Sidebar */}
-      <aside className="sidebar" aria-label="Hauptnavigation">
-        <div className="sidebar__brand">
-          <div className="sidebar__logo-mark">VB</div>
-          <div>
-            <div className="sidebar__brand-title">Vereinsboss</div>
-            <span className="sidebar__brand-sub">
-              {gameState.regionFocus} · {APP_VERSION}
-            </span>
+    <>
+      <div className="app-shell">
+        {/* Desktop Sidebar */}
+        <aside className="sidebar" aria-label="Hauptnavigation">
+          <div className="sidebar__brand">
+            <div className="sidebar__logo-mark">VB</div>
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div className="sidebar__brand-title">Vereinsboss</div>
+              <span className="sidebar__brand-sub">
+                {gameState.regionFocus} · {APP_VERSION}
+              </span>
+            </div>
+            <button
+              type="button"
+              className="theme-toggle-btn"
+              onClick={handleToggleTheme}
+              aria-label={
+                theme === 'dark' ? 'Zum Tagmodus wechseln' : 'Zum Nachtmodus wechseln'
+              }
+              title={theme === 'dark' ? 'Tagmodus' : 'Nachtmodus'}
+            >
+              {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            </button>
           </div>
-        </div>
 
-        <div className="sidebar__club-card">
-          <ClubCrestFromClub club={userClub} size="sm" />
-          <div style={{ minWidth: 0 }}>
-            <div className="sidebar__club-name">{userClub.name}</div>
-            <div className="sidebar__club-meta">{userLeague.shortName}</div>
-          </div>
-        </div>
-
-        <nav className="sidebar__nav">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`sidebar__nav-btn ${isActive ? 'is-active' : ''}`}
-                onClick={() => setActiveTab(item.id)}
-              >
-                <Icon size={18} />
-                <span>{item.label}</span>
-                {item.id === 'recruiting' && trialistCount > 0 && (
-                  <span className="sidebar__badge">{trialistCount}</span>
-                )}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="sidebar__footer tnum">
-          <span>Saison {gameState.season}</span>
-          <span>
-            {gameState.phase === 'season_end'
-              ? 'Saisonende'
-              : `SpT ${gameState.matchday}/${gameState.maxMatchdays}`}
-          </span>
-        </div>
-      </aside>
-
-      {/* Mobile Top Bar */}
-      <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-        <header className="mobile-topbar">
-          <div className="mobile-topbar__club">
+          <div className="sidebar__club-card">
             <ClubCrestFromClub club={userClub} size="sm" />
             <div style={{ minWidth: 0 }}>
-              <div className="mobile-topbar__name">{userClub.name}</div>
-              <div className="mobile-topbar__sub">
-                {userLeague.name} · {APP_VERSION}
-              </div>
+              <div className="sidebar__club-name">{userClub.name}</div>
+              <div className="sidebar__club-meta">{userLeague.shortName}</div>
             </div>
           </div>
-          <span className="mobile-topbar__pill">
-            S{gameState.season} ·{' '}
-            {gameState.phase === 'season_end'
-              ? 'Ende'
-              : `SpT ${gameState.matchday}/${gameState.maxMatchdays}`}
-          </span>
-        </header>
+
+          <nav className="sidebar__nav">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`sidebar__nav-btn ${isActive ? 'is-active' : ''}`}
+                  onClick={() => setActiveTab(item.id)}
+                >
+                  <Icon size={18} />
+                  <span>{item.label}</span>
+                  {item.id === 'recruiting' && trialistCount > 0 && (
+                    <span className="sidebar__badge">{trialistCount}</span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          <div className="sidebar__footer tnum">
+            <span>Saison {gameState.season}</span>
+            <span>
+              {gameState.phase === 'season_end'
+                ? 'Saisonende'
+                : `SpT ${gameState.matchday}/${gameState.maxMatchdays}`}
+            </span>
+          </div>
+        </aside>
+
+        {/* Mobile Top Bar & Content */}
+        <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+          <header className="mobile-topbar">
+            <div className="mobile-topbar__club">
+              <ClubCrestFromClub club={userClub} size="sm" />
+              <div style={{ minWidth: 0 }}>
+                <div className="mobile-topbar__name">{userClub.name}</div>
+                <div className="mobile-topbar__sub">
+                  {userLeague.name} · {APP_VERSION}
+                </div>
+              </div>
+            </div>
+            <div className="mobile-topbar__right">
+              <span className="mobile-topbar__pill">
+                S{gameState.season} ·{' '}
+                {gameState.phase === 'season_end'
+                  ? 'Ende'
+                  : `SpT ${gameState.matchday}/${gameState.maxMatchdays}`}
+              </span>
+              <button
+                type="button"
+                className="theme-toggle-btn"
+                onClick={handleToggleTheme}
+                aria-label={
+                  theme === 'dark' ? 'Zum Tagmodus wechseln' : 'Zum Nachtmodus wechseln'
+                }
+                title={theme === 'dark' ? 'Tagmodus' : 'Nachtmodus'}
+              >
+                {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+              </button>
+            </div>
+          </header>
 
         {/* Main Content */}
         <main className="main-content">
@@ -394,8 +467,9 @@ export default function App() {
           </div>
         </main>
       </div>
+      </div>
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Navigation (top-level sibling for reliable fixed positioning) */}
       <nav className="bottom-nav" aria-label="Mobile Navigation">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
@@ -427,6 +501,6 @@ export default function App() {
           {toast.message}
         </div>
       )}
-    </div>
+    </>
   );
 }

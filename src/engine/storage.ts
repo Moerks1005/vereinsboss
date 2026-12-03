@@ -1,6 +1,68 @@
-import type { Club, DataPackExport, GameState, League } from './types';
+import type {
+  Club,
+  DataPackExport,
+  GameState,
+  League,
+  Player,
+  TrialistOffer,
+} from './types';
 
 const SAVE_STORAGE_KEY = 'vereinsboss_save_v1';
+
+function migratePlayer(player: Player): Player {
+  return {
+    ...player,
+    personality: player.personality ?? 'Teamplayer',
+    assists: typeof player.assists === 'number' ? player.assists : 0,
+    minutesPlayed:
+      typeof player.minutesPlayed === 'number' ? player.minutesPlayed : 0,
+    yellowCards:
+      typeof player.yellowCards === 'number' ? player.yellowCards : 0,
+    redCards: typeof player.redCards === 'number' ? player.redCards : 0,
+  };
+}
+
+function migrateGameState(rawState: GameState): GameState {
+  const migratedClubs: Record<string, Club> = {};
+  for (const [clubId, club] of Object.entries(rawState.clubs)) {
+    if (!club || typeof club !== 'object') {
+      continue;
+    }
+    migratedClubs[clubId] = {
+      ...club,
+      players: Array.isArray(club.players)
+        ? club.players.map((player) => migratePlayer(player))
+        : [],
+    };
+  }
+
+  const migratedTrialists: TrialistOffer[] = Array.isArray(rawState.trialists)
+    ? rawState.trialists.map((offer) => ({
+        ...offer,
+        player: migratePlayer(offer.player),
+      }))
+    : [];
+
+  return {
+    ...rawState,
+    clubs: migratedClubs,
+    trialists: migratedTrialists,
+    lastUserMatchReport: rawState.lastUserMatchReport ?? null,
+    lastMoodEvent: rawState.lastMoodEvent ?? null,
+    seasonAttendanceTotal:
+      typeof rawState.seasonAttendanceTotal === 'number'
+        ? rawState.seasonAttendanceTotal
+        : 0,
+    seasonHomeMatches:
+      typeof rawState.seasonHomeMatches === 'number'
+        ? rawState.seasonHomeMatches
+        : 0,
+    seasonNetIncome:
+      typeof rawState.seasonNetIncome === 'number'
+        ? rawState.seasonNetIncome
+        : 0,
+  };
+}
 
 function sanitizeText(value: unknown, fallback: string): string {
   if (typeof value !== 'string') {
@@ -53,7 +115,7 @@ export function loadGameState(): GameState | null {
     ) {
       return null;
     }
-    return parsed as GameState;
+    return migrateGameState(parsed as GameState);
   } catch {
     return null;
   }

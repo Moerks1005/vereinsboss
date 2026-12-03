@@ -2,12 +2,15 @@ import type {
   Club,
   GameState,
   League,
+  MatchEventNote,
   MatchFixture,
+  MoodEvent,
   NewsItem,
   Player,
   Position,
   SeasonSummary,
   StandingRow,
+  UserMatchReport,
 } from './types.ts';
 import {
   CUP_ROUND_NAMES,
@@ -134,16 +137,105 @@ function pickGoalScorer(participants: Player[]): Player | null {
   return pool[pool.length - 1];
 }
 
-function computeAttendance(homeClub: Club, tier: number, isCup: boolean): number {
-  const baseFill =
-    tier <= 2 ? 0.82 : tier === 3 ? 0.65 : tier === 4 ? 0.45 : tier <= 6 ? 0.38 : 0.35;
-  const moodFactor = 0.8 + (homeClub.teamMood / 100) * 0.4;
-  const facFactor = 0.85 + getFacilityScore(homeClub.facilities) * 0.03;
-  const cupBoost = isCup ? 1.45 : 1.0;
-  const variance = 0.88 + Math.random() * 0.24;
+function pickAssister(participants: Player[], scorerId: string): Player | null {
+  const candidates = participants.filter((p) => p.id !== scorerId && p.position !== 'TW');
+  if (candidates.length === 0) return null;
 
-  const raw = Math.round(homeClub.stadiumCapacity * baseFill * moodFactor * facFactor * cupBoost * variance);
-  return clamp(raw, Math.min(45, homeClub.stadiumCapacity), homeClub.stadiumCapacity);
+  const weights = candidates.map((p) => {
+    const posWeight =
+      p.position === 'MIT' ? 4.2 : p.position === 'STU' ? 2.6 : p.position === 'ABW' ? 1.4 : 0.1;
+    return posWeight * (0.6 + p.rating / 100);
+  });
+
+  const total = weights.reduce((s, w) => s + w, 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < candidates.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return candidates[i];
+  }
+  return candidates[candidates.length - 1];
+}
+
+function pickCardReceiver(participants: Player[]): Player | null {
+  if (participants.length === 0) return null;
+  const weights = participants.map((p) =>
+    p.position === 'ABW' ? 3.2 : p.position === 'MIT' ? 2.6 : p.position === 'STU' ? 1.5 : 0.4,
+  );
+  const total = weights.reduce((s, w) => s + w, 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < participants.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return participants[i];
+  }
+  return participants[participants.length - 1];
+}
+
+function samplePoisson(lambda: number, maxVal = 9): number {
+  const L = Math.exp(-lambda);
+  let k = 0;
+  let p = 1;
+  do {
+    k += 1;
+    p *= Math.random();
+  } while (p > L && k < maxVal);
+  return k - 1;
+}
+
+const TIER_ATTENDANCE_RANGES: Record<number, [number, number]> = {
+  1: [30_000, 52_000],
+  2: [18_000, 34_000],
+  3: [4_000, 11_000],
+  4: [450, 1_400],
+  5: [260, 460],
+  6: [180, 310],
+  7: [115, 210],
+  8: [60, 145],
+};
+
+function computeAttendance(
+  homeClub: Club,
+  tier: number,
+  isCup: boolean,
+  homeLeaguePos?: number,
+  totalClubsInLeague?: number,
+  isTopOrDerby = false,
+): number {
+  const clampedTier = clamp(tier, 1, 8);
+  const [minA, maxA] = TIER_ATTENDANCE_RANGES[clampedTier] ?? [60, 145];
+  const mid = (minA + maxA) / 2;
+
+  const moodMod = ((homeClub.teamMood - 65) / 35) * 0.14;
+  const clubhouseMod = ((homeClub.facilities.clubhouse - 2) / 8) * 0.14;
+  let posMod = 0;
+  if (homeLeaguePos !== undefined && totalClubsInLeague && totalClubsInLeague > 1) {
+    const half = totalClubsInLeague / 2;
+    posMod = ((half - homeLeaguePos) / half) * 0.12;
+  }
+
+  const variance = (Math.random() - 0.5) * 0.52;
+  let factor = 1 + moodMod + clubhouseMod + posMod + variance;
+  if (isCup) {
+    factor *= 1.32;
+  } else if (isTopOrDerby) {
+    factor *= 1.24;
+  }
+
+  const raw = Math.round(mid * factor);
+  const maxCap = Math.min(
+    homeClub.stadiumCapacity,
+    Math.round(maxA * (isCup || isTopOrDerby ? 1.32 : 1.04)),
+  );
+  const minCap = Math.min(maxCap, Math.round(minA * 0.88));
+  return clamp(raw, Math.max(25, minCap), Math.max(25, maxCap));
+}
+
+interface MatchSimulationResult {
+  homeGoals: number;
+  awayGoals: number;
+  attendance: number;
+  homeMoodDelta: number;
+  awayMoodDelta: number;
+  events: MatchEventNote[];
 }
 
 function simulateSingleMatch(
@@ -152,7 +244,9 @@ function simulateSingleMatch(
   awayClub: Club,
   homeTier: number,
   isCup: boolean,
-): { homeGoals: number; awayGoals: number; attendance: number } {
+  league?: League,
+  collectEvents = false,
+): MatchSimulationResult {
   const homeAvg = getClubAverageRating(homeClub);
   const awayAvg = getClubAverageRating(awayClub);
 
@@ -169,54 +263,70 @@ function simulateSingleMatch(
   const homeLambda = clamp(1.38 + effectiveDiff * 0.048, 0.25, 4.4);
   const awayLambda = clamp(1.12 - effectiveDiff * 0.045, 0.2, 4.0);
 
-  const sampleGoals = (lambda: number): number => {
-    // Simple Poisson sampler
-    const L = Math.exp(-lambda);
-    let k = 0;
-    let p = 1;
-    do {
-      k += 1;
-      p *= Math.random();
-    } while (p > L && k < 9);
-    return k - 1;
-  };
-
-  let homeGoals = sampleGoals(homeLambda);
-  let awayGoals = sampleGoals(awayLambda);
+  let homeGoals = samplePoisson(homeLambda, 9);
+  let awayGoals = samplePoisson(awayLambda, 9);
+  let extraTimeGoalTeam: 'home' | 'away' | null = null;
 
   // Cup matches cannot end in a draw (Verlängerung / Elfmeterschießen)
   if (isCup && homeGoals === awayGoals) {
     const homeWinProb = clamp(0.5 + (homeAvg + 1.5 - awayAvg) * 0.015, 0.25, 0.75);
     if (Math.random() < homeWinProb) {
       homeGoals += 1;
+      extraTimeGoalTeam = 'home';
     } else {
       awayGoals += 1;
+      extraTimeGoalTeam = 'away';
     }
   }
 
-  const attendance = computeAttendance(homeClub, homeTier, isCup);
+  let homePos: number | undefined;
+  let totalClubs: number | undefined;
+  let isTopOrDerby = false;
+  if (league && league.standings.length > 0) {
+    totalClubs = league.standings.length;
+    const hIdx = league.standings.findIndex((s) => s.clubId === homeClub.id);
+    const aIdx = league.standings.findIndex((s) => s.clubId === awayClub.id);
+    if (hIdx >= 0) homePos = hIdx + 1;
+    const bothTop = hIdx >= 0 && aIdx >= 0 && hIdx < 4 && aIdx < 4 && fixture.matchday >= 4;
+    const sameTown = homeClub.town.toLowerCase() === awayClub.town.toLowerCase();
+    isTopOrDerby = bothTop || sameTown;
+  }
+
+  const attendance = computeAttendance(
+    homeClub,
+    homeTier,
+    isCup,
+    homePos,
+    totalClubs,
+    isTopOrDerby,
+  );
 
   fixture.homeGoals = homeGoals;
   fixture.awayGoals = awayGoals;
   fixture.played = true;
   fixture.attendance = attendance;
 
-  // Update squad appearances, starts, goals, form, and playingTimeRoles
+  const events: MatchEventNote[] = [];
+
+  // Update squad appearances, starts, minutes, goals, assists, cards, form, mood, and playingTimeRoles
   const applyClubStats = (
     club: Club,
     goalsFor: number,
     goalsAgainst: number,
     isHome: boolean,
-  ) => {
+    hasExtraTimeGoal: boolean,
+  ): number => {
     const { starters, subs } = selectMatchSquad(club);
     const participants = [...starters, ...subs];
 
     for (const p of starters) {
       p.appearances += 1;
       p.starts += 1;
+      p.minutesPlayed += 90;
     }
     for (const p of subs) {
       p.appearances += 1;
+      p.minutesPlayed += randInt(18, 32);
     }
 
     for (let g = 0; g < goalsFor; g++) {
@@ -224,6 +334,59 @@ function simulateSingleMatch(
       if (scorer) {
         scorer.goals += 1;
         scorer.form = clamp(scorer.form + randInt(3, 6), 30, 99);
+
+        let assistPlayerName: string | undefined;
+        if (Math.random() < 0.75) {
+          const assister = pickAssister(participants, scorer.id);
+          if (assister) {
+            assister.assists += 1;
+            assistPlayerName = assister.name;
+          }
+        }
+
+        if (collectEvents) {
+          const isEtGoal = hasExtraTimeGoal && g === goalsFor - 1;
+          events.push({
+            minute: isEtGoal ? randInt(94, 119) : randInt(2, 90),
+            type: 'goal',
+            playerName: scorer.name,
+            clubId: club.id,
+            assistPlayerName,
+          });
+        }
+      }
+    }
+
+    // Yellow cards (~1.6 per team/match)
+    const yellowCount = samplePoisson(1.6, 5);
+    for (let y = 0; y < yellowCount; y++) {
+      const booked = pickCardReceiver(participants);
+      if (booked) {
+        booked.yellowCards += 1;
+        if (collectEvents) {
+          events.push({
+            minute: randInt(8, 89),
+            type: 'yellow',
+            playerName: booked.name,
+            clubId: club.id,
+          });
+        }
+      }
+    }
+
+    // Occasional red card (~0.07 per team/match)
+    if (Math.random() < 0.07) {
+      const sentOff = pickCardReceiver(participants);
+      if (sentOff) {
+        sentOff.redCards += 1;
+        if (collectEvents) {
+          events.push({
+            minute: randInt(22, 88),
+            type: 'red',
+            playerName: sentOff.name,
+            clubId: club.id,
+          });
+        }
       }
     }
 
@@ -235,16 +398,63 @@ function simulateSingleMatch(
       p.form = clamp(p.form + delta, 30, 99);
     }
 
-    const moodDelta = won ? 3 : drawn ? (isHome ? 0 : 1) : -3;
-    club.teamMood = clamp(club.teamMood + moodDelta, 15, 98);
+    // Harder Teamstimmung + passive personality effects
+    let rawMoodDelta = won ? (isHome ? 2 : 3) : drawn ? 0 : -3;
+
+    // Anführer dampens loss drops
+    if (!won && !drawn && club.players.some((p) => p.personality === 'Anführer')) {
+      rawMoodDelta += 1;
+    }
+
+    // Subtle natural pressure drift when mood is very high
+    if (club.teamMood > 78) {
+      rawMoodDelta -= 1;
+    }
+
+    // Passive drag from Egoist / Systemsprenger in squad
+    for (const p of club.players) {
+      if (p.personality === 'Egoist' && Math.random() < 0.14) {
+        rawMoodDelta -= 1;
+      } else if (p.personality === 'Systemsprenger' && Math.random() < 0.24) {
+        rawMoodDelta -= 1;
+      }
+    }
+
+    const prevMood = club.teamMood;
+    club.teamMood = clamp(club.teamMood + rawMoodDelta, 15, 98);
+    const actualMoodDelta = club.teamMood - prevMood;
 
     recalculatePlayingTimeRoles(club);
+    return actualMoodDelta;
   };
 
-  applyClubStats(homeClub, homeGoals, awayGoals, true);
-  applyClubStats(awayClub, awayGoals, homeGoals, false);
+  const homeMoodDelta = applyClubStats(
+    homeClub,
+    homeGoals,
+    awayGoals,
+    true,
+    extraTimeGoalTeam === 'home',
+  );
+  const awayMoodDelta = applyClubStats(
+    awayClub,
+    awayGoals,
+    homeGoals,
+    false,
+    extraTimeGoalTeam === 'away',
+  );
 
-  return { homeGoals, awayGoals, attendance };
+  if (collectEvents) {
+    events.sort((a, b) => a.minute - b.minute);
+  }
+
+  return {
+    homeGoals,
+    awayGoals,
+    attendance,
+    homeMoodDelta,
+    awayMoodDelta,
+    events,
+  };
 }
 
 function updateLeagueStandings(
@@ -302,32 +512,34 @@ function sortStandings(league: League, clubs: Record<string, Club>): void {
   });
 }
 
+interface MatchFinanceBreakdown {
+  grossRevenue: number;
+  matchCosts: number;
+  netIncome: number;
+}
+
 function applyUserMatchdayFinances(
   userClub: Club,
   league: League,
   isHome: boolean,
   attendance: number,
-): number {
+): MatchFinanceBreakdown {
   const tier = league.tier;
 
   if (league.isAmateur) {
-    // Authentic amateur football finances: no player wages!
-    // Home: Eintritt + Bratwurst-/Getränkestand (scaled by clubhouse) + local sponsor share
-    const sponsorShare = Math.round((9 - tier) * 140 + userClub.reputation * 6);
+    // Authentic amateur football finances (Tiers 5-8): no player wages!
     if (isHome) {
-      const ticketPrice = tier === 8 ? 3.5 : tier === 7 ? 4.5 : tier === 6 ? 5.5 : 6.5;
-      const ticketIncome = Math.round(attendance * ticketPrice);
-      const cateringPerFan = 1.9 + userClub.facilities.clubhouse * 0.4;
-      const cateringIncome = Math.round(attendance * cateringPerFan);
-      const pitchMaintenance = Math.round(80 + userClub.facilities.pitch * 25);
-      const net = ticketIncome + cateringIncome + sponsorShare - pitchMaintenance;
-      userClub.cash = Math.max(0, userClub.cash + net);
-      return net;
+      const grossRevenue = Math.round(attendance * (3.8 + userClub.facilities.clubhouse * 0.25));
+      const matchCosts = Math.round(grossRevenue * 0.32 + 55 + (8 - tier) * 18);
+      const netIncome = grossRevenue - matchCosts;
+      userClub.cash = Math.max(0, userClub.cash + netIncome);
+      return { grossRevenue, matchCosts, netIncome };
     } else {
-      const travelCost = Math.round(70 + (8 - tier) * 40);
-      const net = sponsorShare - travelCost;
-      userClub.cash = Math.max(0, userClub.cash + net);
-      return net;
+      const grossRevenue = 0;
+      const matchCosts = 30;
+      const netIncome = -30;
+      userClub.cash = Math.max(0, userClub.cash + netIncome);
+      return { grossRevenue, matchCosts, netIncome };
     }
   } else {
     // Semi-pro / Pro leagues (Tier 1-4)
@@ -348,9 +560,11 @@ function applyUserMatchdayFinances(
     const gateIncome = isHome
       ? Math.round(attendance * (ticketPriceMap[tier] ?? 10) * (1 + userClub.facilities.clubhouse * 0.03))
       : 0;
-    const net = gateIncome + sponsorShare - matchdayWages;
-    userClub.cash = Math.max(0, userClub.cash + net);
-    return net;
+    const grossRevenue = gateIncome + sponsorShare;
+    const matchCosts = matchdayWages;
+    const netIncome = grossRevenue - matchCosts;
+    userClub.cash = Math.max(0, userClub.cash + netIncome);
+    return { grossRevenue, matchCosts, netIncome };
   }
 }
 
@@ -369,20 +583,25 @@ function simulateCupRoundIfScheduled(state: GameState, matchday: number): void {
   const winners: string[] = [];
   const prize = CUP_ROUND_PRIZE_MONEY[cup.currentRound] ?? 1_500;
   const userClub = state.clubs[state.userClubId];
+  const userLeague = state.leagues[userClub.leagueId];
 
   for (const fx of roundFixtures) {
     const home = state.clubs[fx.homeClubId];
     const away = state.clubs[fx.awayClubId];
     if (!home || !away) continue;
 
+    const involvesUser = home.id === userClub.id || away.id === userClub.id;
     const homeTier = state.leagues[home.leagueId]?.tier ?? 8;
-    const { homeGoals, awayGoals, attendance } = simulateSingleMatch(
+    const result = simulateSingleMatch(
       fx,
       home,
       away,
       homeTier,
       true,
+      undefined,
+      involvesUser,
     );
+    const { homeGoals, awayGoals, attendance, homeMoodDelta, awayMoodDelta, events } = result;
 
     const winnerId = homeGoals > awayGoals ? home.id : away.id;
     const winner = state.clubs[winnerId];
@@ -391,15 +610,39 @@ function simulateCupRoundIfScheduled(state: GameState, matchday: number): void {
     // Award prize money to winner
     winner.cash += prize;
 
-    // Extra Bratwurst/Eintritt payday for home amateur club in the cup
-    if (home.id === userClub.id) {
-      const cupGate = Math.round(attendance * (4.5 + home.facilities.clubhouse * 0.45));
-      home.cash += cupGate;
-    }
-
-    if (home.id === userClub.id || away.id === userClub.id) {
+    if (involvesUser) {
+      const isHome = home.id === userClub.id;
       const userWon = winnerId === userClub.id;
-      const opponent = home.id === userClub.id ? away : home;
+      const opponent = isHome ? away : home;
+
+      const finances = applyUserMatchdayFinances(userClub, userLeague, isHome, attendance);
+      const totalGross = finances.grossRevenue + (userWon ? prize : 0);
+      const totalNet = finances.netIncome + (userWon ? prize : 0);
+
+      if (isHome) {
+        state.seasonAttendanceTotal += attendance;
+        state.seasonHomeMatches += 1;
+      }
+      state.seasonNetIncome += totalNet;
+
+      const report: UserMatchReport = {
+        fixtureId: fx.id,
+        matchday,
+        competitionName: `${cup.name} – ${cup.roundName}`,
+        isCup: true,
+        homeClubId: home.id,
+        awayClubId: away.id,
+        homeGoals,
+        awayGoals,
+        attendance,
+        grossRevenue: totalGross,
+        matchCosts: finances.matchCosts,
+        netIncome: totalNet,
+        moodDelta: isHome ? homeMoodDelta : awayMoodDelta,
+        events,
+      };
+      state.lastUserMatchReport = report;
+
       if (userWon) {
         addNews(
           state,
@@ -475,6 +718,87 @@ function simulateCupRoundIfScheduled(state: GameState, matchday: number): void {
   cup.roundName = nextRoundName;
 }
 
+function maybeTriggerMoodEvent(state: GameState, matchday: number): void {
+  state.lastMoodEvent = null;
+  const userClub = state.clubs[state.userClubId];
+  if (!userClub || userClub.players.length === 0) return;
+
+  // ~35% chance per matchday to trigger a personality-driven mood event
+  if (Math.random() >= 0.35) return;
+
+  const player = userClub.players[Math.floor(Math.random() * userClub.players.length)];
+  let title = '';
+  let description = '';
+  let moodDelta = 0;
+
+  switch (player.personality) {
+    case 'Spaßvogel': {
+      if (Math.random() < 0.65) {
+        moodDelta = randInt(3, 5);
+        title = `${player.name} bringt die Kabine zum Lachen`;
+        description = `Mit trockenen Sprüchen und guter Laune sorgt Spaßvogel ${player.name} für beste Stimmung nach dem Training.`;
+      } else {
+        moodDelta = -randInt(4, 6);
+        title = `${player.name} geht mit einem Scherz zu weit`;
+        description = `Ein überzogener Kabinenstreich von ${player.name} kommt bei Teilen der Mannschaft gar nicht gut an.`;
+      }
+      break;
+    }
+    case 'Egoist': {
+      moodDelta = -randInt(4, 7);
+      title = `Unruhe durch ${player.name}`;
+      description = `${player.name} meckert offen über seine Mitspieler und sorgt für gereizte Stimmung in der Kabine.`;
+      break;
+    }
+    case 'Systemsprenger': {
+      moodDelta = -randInt(6, 10);
+      title = `Eklat im Training um ${player.name}!`;
+      description = `Systemsprenger ${player.name} gerät im Training heftig mit Mitspielern aneinander – die Kabine ist spürbar geladen.`;
+      break;
+    }
+    case 'Anführer': {
+      moodDelta = randInt(3, 5);
+      title = `Starke Ansprache von ${player.name}`;
+      description = `Anführer ${player.name} schwört das Team in der Kabine ein und stärkt den Glauben an die eigene Stärke.`;
+      break;
+    }
+    case 'Teamplayer':
+    case 'Lokalpatriot': {
+      moodDelta = randInt(2, 4);
+      title = `${player.name} stärkt den Zusammenhalt`;
+      description = `${player.name} organisiert einen gemeinsamen Mannschaftsabend im Vereinsheim – alle ziehen wieder an einem Strang.`;
+      break;
+    }
+    case 'Trainingsweltmeister': {
+      moodDelta = randInt(2, 3);
+      title = `${player.name} reißt die Truppe im Training mit`;
+      description = `Mit vorbildlichem Einsatz im Training pusht ${player.name} das gesamte Team zu mehr Leidenschaft.`;
+      break;
+    }
+  }
+
+  userClub.teamMood = clamp(userClub.teamMood + moodDelta, 15, 98);
+
+  const event: MoodEvent = {
+    id: makeId('mood'),
+    matchday,
+    playerName: player.name,
+    personality: player.personality,
+    title,
+    description,
+    moodDelta,
+  };
+  state.lastMoodEvent = event;
+
+  const sign = moodDelta >= 0 ? `+${moodDelta}` : `${moodDelta}`;
+  addNews(
+    state,
+    title,
+    `${description} (Teamstimmung ${sign})`,
+    'club',
+  );
+}
+
 export function advanceMatchday(state: GameState): GameState {
   if (state.phase === 'season_end') {
     return state;
@@ -484,6 +808,9 @@ export function advanceMatchday(state: GameState): GameState {
   const currentMd = next.matchday;
   const userClub = next.clubs[next.userClubId];
   const userLeague = next.leagues[userClub.leagueId];
+
+  // Clear previous matchday's mood event
+  next.lastMoodEvent = null;
 
   // Simulate all unplayed league fixtures for current matchday
   for (const leagueId of next.leagueOrder) {
@@ -497,18 +824,39 @@ export function advanceMatchday(state: GameState): GameState {
       const away = next.clubs[fx.awayClubId];
       if (!home || !away) continue;
 
-      const { homeGoals, awayGoals, attendance } = simulateSingleMatch(
-        fx,
-        home,
-        away,
-        league.tier,
-        false,
-      );
+      const involvesUser = home.id === userClub.id || away.id === userClub.id;
+      const { homeGoals, awayGoals, attendance, homeMoodDelta, awayMoodDelta, events } =
+        simulateSingleMatch(fx, home, away, league.tier, false, league, involvesUser);
       updateLeagueStandings(league, next.clubs, home.id, away.id, homeGoals, awayGoals);
 
-      if (home.id === userClub.id || away.id === userClub.id) {
+      if (involvesUser) {
         const isHome = home.id === userClub.id;
-        const netIncome = applyUserMatchdayFinances(userClub, league, isHome, attendance);
+        const finances = applyUserMatchdayFinances(userClub, league, isHome, attendance);
+        const { grossRevenue, matchCosts, netIncome } = finances;
+
+        if (isHome) {
+          next.seasonAttendanceTotal += attendance;
+          next.seasonHomeMatches += 1;
+        }
+        next.seasonNetIncome += netIncome;
+
+        next.lastUserMatchReport = {
+          fixtureId: fx.id,
+          matchday: currentMd,
+          competitionName: league.name,
+          isCup: false,
+          homeClubId: home.id,
+          awayClubId: away.id,
+          homeGoals,
+          awayGoals,
+          attendance,
+          grossRevenue,
+          matchCosts,
+          netIncome,
+          moodDelta: isHome ? homeMoodDelta : awayMoodDelta,
+          events,
+        };
+
         const userGoals = isHome ? homeGoals : awayGoals;
         const oppGoals = isHome ? awayGoals : homeGoals;
         const opp = isHome ? away : home;
@@ -541,6 +889,9 @@ export function advanceMatchday(state: GameState): GameState {
 
   // Simulate scheduled Bavarian Cup round
   simulateCupRoundIfScheduled(next, currentMd);
+
+  // Trigger optional personality-driven mood event (~35% chance)
+  maybeTriggerMoodEvent(next, currentMd);
 
   // Expire old trialists and generate fresh ones every 3 matchdays
   next.trialists = next.trialists.filter((t) => t.expiresMatchday >= currentMd);
@@ -889,7 +1240,11 @@ function progressSquadsForNewSeason(state: GameState, newSeason: number): void {
       // Reset season stats
       p.appearances = 0;
       p.starts = 0;
+      p.minutesPlayed = 0;
       p.goals = 0;
+      p.assists = 0;
+      p.yellowCards = 0;
+      p.redCards = 0;
       p.form = randInt(58, 78);
       p.isTrialist = undefined;
 
@@ -958,6 +1313,11 @@ export function startNextSeason(state: GameState): GameState {
   next.maxMatchdays = (newLeague.clubIds.length - 1) * 2;
   next.phase = 'in_season';
   next.talkedPlayerIds = {};
+  next.lastUserMatchReport = null;
+  next.lastMoodEvent = null;
+  next.seasonAttendanceTotal = 0;
+  next.seasonHomeMatches = 0;
+  next.seasonNetIncome = 0;
 
   // Fresh Bavarian Cup
   next.cup = createCupCompetition(next.clubs, next.leagues, next.userClubId, newSeason);

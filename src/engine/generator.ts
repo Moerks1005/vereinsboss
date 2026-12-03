@@ -8,6 +8,7 @@ import type {
   NewGameConfig,
   NewsItem,
   Player,
+  PlayerPersonality,
   Position,
   StandingRow,
   TrialistOffer,
@@ -95,6 +96,37 @@ const TIER_RATING_RANGES: Record<number, [number, number]> = {
   8: [16, 30],
 };
 
+const NORMAL_PERSONALITY_WEIGHTS: readonly { personality: PlayerPersonality; weight: number }[] = [
+  { personality: 'Teamplayer', weight: 28 },
+  { personality: 'Trainingsweltmeister', weight: 16 },
+  { personality: 'Lokalpatriot', weight: 14 },
+  { personality: 'Spaßvogel', weight: 14 },
+  { personality: 'Anführer', weight: 10 },
+  { personality: 'Egoist', weight: 11 },
+  { personality: 'Systemsprenger', weight: 7 },
+];
+
+const HIGH_RISK_TRIALIST_WEIGHTS: readonly { personality: PlayerPersonality; weight: number }[] = [
+  { personality: 'Teamplayer', weight: 18 },
+  { personality: 'Trainingsweltmeister', weight: 12 },
+  { personality: 'Lokalpatriot', weight: 8 },
+  { personality: 'Spaßvogel', weight: 12 },
+  { personality: 'Anführer', weight: 8 },
+  { personality: 'Egoist', weight: 24 },
+  { personality: 'Systemsprenger', weight: 18 },
+];
+
+export function rollPersonality(higherRiskTrialist = false): PlayerPersonality {
+  const table = higherRiskTrialist ? HIGH_RISK_TRIALIST_WEIGHTS : NORMAL_PERSONALITY_WEIGHTS;
+  const total = table.reduce((sum, item) => sum + item.weight, 0);
+  let r = Math.random() * total;
+  for (const item of table) {
+    r -= item.weight;
+    if (r <= 0) return item.personality;
+  }
+  return table[0].personality;
+}
+
 export function generateSinglePlayer(
   tier: number,
   season: number,
@@ -127,6 +159,8 @@ export function generateSinglePlayer(
   const potentialMax = clamp(truePotential + randInt(1, uncertainty), truePotential, 99);
 
   const loyalty = randInt(20, 95);
+  const tierMid = (minR + maxR) / 2;
+  const personality = rollPersonality(Boolean(isTrialist && rating > tierMid));
   const form = randInt(55, 82);
   const name = `${pickRandom(GERMAN_FIRST_NAMES)} ${pickRandom(GERMAN_LAST_NAMES)}`;
 
@@ -140,10 +174,15 @@ export function generateSinglePlayer(
     potentialMax,
     truePotential,
     loyalty,
+    personality,
     form,
     appearances: 0,
     starts: 0,
+    minutesPlayed: 0,
     goals: 0,
+    assists: 0,
+    yellowCards: 0,
+    redCards: 0,
     playingTimeRole: 'Rotation',
     joinedSeason: season,
     isTrialist: isTrialist ? true : undefined,
@@ -514,6 +553,15 @@ export function generateTrialistOffer(
     player.potentialMax = Math.max(player.potentialMax, player.truePotential);
   }
 
+  // Higher-rated trialists (above league average) carry a slightly higher risk of Egoist / Systemsprenger
+  const [minR, maxR] = TIER_RATING_RANGES[clamp(league.tier, 1, 8)] ?? [16, 30];
+  const tierMid = (minR + maxR) / 2;
+  if (player.rating > tierMid + 1 && player.personality !== 'Egoist' && player.personality !== 'Systemsprenger') {
+    if (Math.random() < 0.3) {
+      player.personality = rollPersonality(true);
+    }
+  }
+
   let reason = pickRandom(TRIALIST_REASONS);
   if (myFacility > avgLeagueFacility + 0.5 && Math.random() < 0.45) {
     reason = 'Die top gepflegte Sportanlage hat sich im ganzen Landkreis herumgesprochen.';
@@ -696,5 +744,10 @@ export function createInitialGameState(config: NewGameConfig): GameState {
     cup,
     news: initialNews,
     history: [],
+    lastUserMatchReport: null,
+    lastMoodEvent: null,
+    seasonAttendanceTotal: 0,
+    seasonHomeMatches: 0,
+    seasonNetIncome: 0,
   };
 }

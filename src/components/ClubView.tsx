@@ -28,6 +28,8 @@ interface ClubViewProps {
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
+const TEAM_EVENT_COOLDOWN_MATCHDAYS = 4;
+
 const TEAM_EVENTS: {
   id: 'stammtisch' | 'vereinsfest' | 'trainingslager';
   title: string;
@@ -38,23 +40,23 @@ const TEAM_EVENTS: {
   {
     id: 'stammtisch',
     title: 'Mannschaftsabend',
-    cost: 250,
+    cost: 180,
     desc: 'Geselliger Abend im Vereinsheim nach dem Donnerstagstraining.',
-    effect: '+5 Teamstimmung',
+    effect: '+3 Teamstimmung',
   },
   {
     id: 'vereinsfest',
     title: 'Vereinsfest',
-    cost: 750,
+    cost: 480,
     desc: 'Dorffest & Saison-Grillabend für Spieler, Familien und Anhänger.',
-    effect: '+8 Teamstimmung',
+    effect: '+5 Teamstimmung',
   },
   {
     id: 'trainingslager',
     title: 'Trainingslager',
-    cost: 1800,
+    cost: 1200,
     desc: 'Dreitägiges Wochenende für taktischen Feinschliff & Teamgeist.',
-    effect: '+12 Teamstimmung, +3 Form',
+    effect: '+8 Teamstimmung, +2 Form',
   },
 ];
 
@@ -82,6 +84,14 @@ export function ClubView({
   const facilityScore = getFacilityScore(userClub.facilities);
   const leagueAvgFacility = getLeagueAverageFacilityScore(state, userLeague.id);
   const moodInfo = getMoodLabel(userClub.teamMood);
+
+  const eventCooldownRemaining =
+    typeof state.lastTeamEventMatchday === 'number' &&
+    state.matchday >= state.lastTeamEventMatchday &&
+    state.matchday - state.lastTeamEventMatchday < TEAM_EVENT_COOLDOWN_MATCHDAYS
+      ? TEAM_EVENT_COOLDOWN_MATCHDAYS - (state.matchday - state.lastTeamEventMatchday)
+      : 0;
+  const isEventOnCooldown = eventCooldownRemaining > 0;
 
   const handleExportPack = () => {
     const pack = exportDataPack(state);
@@ -201,6 +211,22 @@ export function ClubView({
           />
         </div>
 
+        {isEventOnCooldown && (
+          <div className="info-banner info-banner--gold" style={{ marginBottom: 14 }}>
+            <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} />
+            <div>
+              <strong>Aktion in Pause:</strong> Ihr hattet erst kürzlich eine
+              Mannschaftsaktion (Spieltag {state.lastTeamEventMatchday}). Nächste Aktion
+              möglich in{' '}
+              <strong className="tnum">
+                {eventCooldownRemaining}{' '}
+                {eventCooldownRemaining === 1 ? 'Spieltag' : 'Spieltagen'}
+              </strong>
+              .
+            </div>
+          </div>
+        )}
+
         <div className="grid-3">
           {TEAM_EVENTS.map((ev) => {
             const canAfford = userClub.cash >= ev.cost;
@@ -214,10 +240,12 @@ export function ClubView({
                 <button
                   type="button"
                   className="btn btn--secondary btn--sm btn--block"
-                  disabled={!canAfford}
+                  disabled={!canAfford || isEventOnCooldown}
                   onClick={() => onOrganizeEvent(ev.id)}
                 >
-                  Durchführen ({formatEuro(ev.cost)})
+                  {isEventOnCooldown
+                    ? `Pause (${eventCooldownRemaining} SpT)`
+                    : `Durchführen (${formatEuro(ev.cost)})`}
                 </button>
               </div>
             );

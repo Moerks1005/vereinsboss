@@ -15,6 +15,7 @@ import type {
 } from '../engine/types';
 import { getFacilityScore } from '../engine/generator';
 import {
+  PERSONALITY_META,
   evaluateRecruitChance,
   getLeagueAverageFacilityScore,
   getLeagueAverageMood,
@@ -173,6 +174,7 @@ export function RecruitingView({
             ) : (
               state.trialists.map((offer) => {
                 const p = offer.player;
+                const personalityMeta = PERSONALITY_META[p.personality];
                 return (
                   <div key={offer.id} className="player-row-card">
                     <div className="player-row-card__left">
@@ -189,14 +191,22 @@ export function RecruitingView({
                           <span className="mono">
                             Pot. {p.potentialMin}–{p.potentialMax}
                           </span>
+                          <span
+                            className={`personality-badge personality-badge--${personalityMeta.moodTone}`}
+                          >
+                            {personalityMeta.label}
+                          </span>
                           <span>· {getLoyaltyLabel(p.loyalty)}</span>
                           <span>· Bis SpT {offer.expiresMatchday}</span>
+                        </div>
+                        <div className="personality-hint">
+                          {personalityMeta.shortDesc}
                         </div>
                         <div
                           style={{
                             fontSize: 12.5,
                             color: 'var(--brand-accent)',
-                            marginTop: 5,
+                            marginTop: 4,
                             fontWeight: 500,
                           }}
                         >
@@ -354,6 +364,7 @@ export function RecruitingView({
                         ? 'chance-mid'
                         : 'chance-low';
 
+                  const personalityMeta = PERSONALITY_META[player.personality];
                   return (
                     <div key={player.id} className="player-row-card">
                       <div className="player-row-card__left">
@@ -375,9 +386,17 @@ export function RecruitingView({
                             <span className={getRoleClass(player.playingTimeRole)}>
                               {player.playingTimeRole}
                             </span>
+                            <span
+                              className={`personality-badge personality-badge--${personalityMeta.moodTone}`}
+                            >
+                              {personalityMeta.label}
+                            </span>
                             <span>
                               Treue: {getLoyaltyLabel(player.loyalty)} ({player.loyalty})
                             </span>
+                          </div>
+                          <div className="personality-hint">
+                            {personalityMeta.shortDesc}
                           </div>
                         </div>
                       </div>

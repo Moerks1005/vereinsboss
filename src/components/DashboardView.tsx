@@ -1,15 +1,18 @@
 import {
+  Award,
   Calendar,
   FastForward,
+  MessageCircle,
   Newspaper,
   Play,
   Trophy,
   UserPlus,
-  Award,
 } from 'lucide-react';
 import type { GameState, NewsItem } from '../engine/types';
 import { getClubAverageRating, getFacilityScore } from '../engine/generator';
+import { PERSONALITY_META } from '../engine/amateurSystem';
 import { ClubCrestFromClub } from './ClubCrest';
+import { SeasonSummaryView } from './SeasonSummaryView';
 import { formatEuro, getMoodLabel } from './formatters';
 
 interface DashboardViewProps {
@@ -30,6 +33,11 @@ const NEWS_CATEGORY_META: Record<
   league: { label: 'Liga', pillClass: 'pill--green' },
   cup: { label: 'Pokal', pillClass: 'pill--gold' },
 };
+
+function formatSignedEuro(amount: number): string {
+  const prefix = amount > 0 ? '+' : '';
+  return `${prefix}${formatEuro(amount)}`;
+}
 
 export function DashboardView({
   state,
@@ -74,6 +82,27 @@ export function DashboardView({
           : nextCupFixture.homeClubId
       ]
     : null;
+
+  const report = state.lastUserMatchReport;
+  const reportHomeClub = report ? state.clubs[report.homeClubId] : null;
+  const reportAwayClub = report ? state.clubs[report.awayClubId] : null;
+
+  let reportOutcome: { label: string; pillClass: string } | null = null;
+  if (report) {
+    const isHome = report.homeClubId === userClub.id;
+    const userGoals = isHome ? report.homeGoals : report.awayGoals;
+    const oppGoals = isHome ? report.awayGoals : report.homeGoals;
+    if (userGoals > oppGoals) {
+      reportOutcome = { label: 'Sieg', pillClass: 'pill--green' };
+    } else if (userGoals < oppGoals) {
+      reportOutcome = { label: 'Niederlage', pillClass: 'pill--crimson' };
+    } else {
+      reportOutcome = { label: 'Unentschieden', pillClass: 'pill--gold' };
+    }
+  }
+
+  const moodEvent = state.lastMoodEvent;
+  const moodEventMeta = moodEvent ? PERSONALITY_META[moodEvent.personality] : null;
 
   const latestNews = state.news.slice(0, 6);
 
@@ -144,96 +173,299 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* Next Match Card */}
-      <section className="card">
-        <div className="card__header">
-          <div>
-            <h2 className="card__title">
-              <Calendar size={18} />
-              {state.phase === 'season_end'
-                ? `Saison ${state.season} abgeschlossen`
-                : `Nächstes Spiel · ${nextFixture ? `${nextFixture.matchday}. Spieltag` : 'Spielfrei'}`}
-            </h2>
-            <p className="card__subtitle">
-              {state.phase === 'season_end'
-                ? `Endplatzierung: ${rank}. Platz in der ${userLeague.name}. Bereit für Aufstieg, Abstieg & neue Saison.`
-                : nextFixture && homeClub
-                  ? `${homeClub.stadiumName} · ${userLeague.name}`
-                  : userLeague.name}
-            </p>
-          </div>
-        </div>
+      {/* Season End Summary OR In-Season Match Card */}
+      {state.phase === 'season_end' ? (
+        <SeasonSummaryView state={state} onStartNextSeason={onStartNextSeason} />
+      ) : (
+        <>
+          <section className="card">
+            {report && reportHomeClub && reportAwayClub && reportOutcome ? (
+              <>
+                <div className="card__header">
+                  <div>
+                    <h2 className="card__title">
+                      <Calendar size={18} />
+                      {report.competitionName} · {report.matchday}. Spieltag
+                    </h2>
+                    <p className="card__subtitle">
+                      {reportHomeClub.stadiumName} · Endergebnis
+                    </p>
+                  </div>
+                  <span className={`pill ${reportOutcome.pillClass}`}>
+                    {reportOutcome.label}
+                  </span>
+                </div>
 
-        {state.phase === 'season_end' ? (
-          <div className="info-banner info-banner--gold" style={{ marginBottom: 16 }}>
-            <Award size={20} style={{ flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <strong>Saisonabschluss:</strong> Alle Spiele der Saison {state.season} sind
-              gespielt. Starte jetzt die neue Saison, um Auf- und Absteiger zu übernehmen und
-              frische Talente zu sichten.
-            </div>
-          </div>
-        ) : nextFixture && homeClub && awayClub ? (
-          <div className="match-preview">
-            <div className="match-preview__team">
-              <ClubCrestFromClub club={homeClub} size="md" />
-              <div className="match-preview__team-name">{homeClub.name}</div>
-              <span className="pill pill--neutral tnum">
-                Ø {getClubAverageRating(homeClub).toFixed(1)} · Heim
-              </span>
-            </div>
+                {/* Big Scoreboard */}
+                <div className="match-scoreboard">
+                  <div className="match-preview__team">
+                    <ClubCrestFromClub club={reportHomeClub} size="md" />
+                    <div className="match-preview__team-name">{reportHomeClub.name}</div>
+                    <span className="pill pill--neutral">Heim</span>
+                  </div>
 
-            <div className="match-preview__vs">
-              <span className="match-preview__vs-label">VS</span>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                {nextFixture.matchday}. SpT
-              </span>
-            </div>
+                  <div className="match-scoreboard__score">
+                    <div className="match-scoreboard__digits tnum">
+                      {report.homeGoals} : {report.awayGoals}
+                    </div>
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      Abpfiff
+                    </span>
+                  </div>
 
-            <div className="match-preview__team">
-              <ClubCrestFromClub club={awayClub} size="md" />
-              <div className="match-preview__team-name">{awayClub.name}</div>
-              <span className="pill pill--neutral tnum">
-                Ø {getClubAverageRating(awayClub).toFixed(1)} · Auswärts
-              </span>
-            </div>
-          </div>
-        ) : (
-          <div className="empty-state">Kein ausstehendes Ligaspiel gefunden.</div>
-        )}
+                  <div className="match-preview__team">
+                    <ClubCrestFromClub club={reportAwayClub} size="md" />
+                    <div className="match-preview__team-name">{reportAwayClub.name}</div>
+                    <span className="pill pill--neutral">Auswärts</span>
+                  </div>
+                </div>
 
-        <div className="action-row">
-          {state.phase === 'season_end' ? (
-            <button
-              type="button"
-              className="btn btn--gold btn--lg"
-              onClick={onStartNextSeason}
+                {/* Compact Events (Goals, Assists, Cards) */}
+                {report.events.length > 0 && (
+                  <div className="match-events-list">
+                    {report.events.map((ev, idx) => {
+                      const clubShort = state.clubs[ev.clubId]?.shortName ?? '';
+                      return (
+                        <span
+                          key={`${ev.minute}-${ev.playerName}-${idx}`}
+                          className="match-event-chip"
+                        >
+                          <span className="match-event-chip__min">{ev.minute}&apos;</span>
+                          {ev.type === 'goal' ? (
+                            <span aria-label="Tor">⚽</span>
+                          ) : ev.type === 'yellow' ? (
+                            <span
+                              className="match-event-chip__card match-event-chip__card--yellow"
+                              aria-label="Gelbe Karte"
+                            />
+                          ) : (
+                            <span
+                              className="match-event-chip__card match-event-chip__card--red"
+                              aria-label="Rote Karte"
+                            />
+                          )}
+                          <strong style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                            {ev.playerName}
+                          </strong>
+                          {ev.assistPlayerName && (
+                            <span style={{ color: 'var(--text-muted)' }}>
+                              ({ev.assistPlayerName})
+                            </span>
+                          )}
+                          {clubShort && (
+                            <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+                              [{clubShort}]
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* 3-Item Summary Strip */}
+                <div className="match-summary-strip">
+                  <div className="match-summary-item">
+                    <div className="match-summary-item__label">Zuschauer</div>
+                    <div className="match-summary-item__value tnum">
+                      {report.attendance.toLocaleString('de-DE')}
+                    </div>
+                    <div className="match-summary-item__hint">
+                      {reportHomeClub.stadiumName}
+                    </div>
+                  </div>
+
+                  <div className="match-summary-item">
+                    <div className="match-summary-item__label">Netto-Kasse</div>
+                    <div
+                      className="match-summary-item__value tnum"
+                      style={{
+                        color:
+                          report.netIncome > 0
+                            ? 'var(--brand-accent)'
+                            : report.netIncome < 0
+                              ? 'var(--accent-crimson)'
+                              : 'var(--text-primary)',
+                      }}
+                    >
+                      {formatSignedEuro(report.netIncome)}
+                    </div>
+                    <div className="match-summary-item__hint tnum">
+                      Brutto {formatEuro(report.grossRevenue)} · Kosten{' '}
+                      {formatEuro(report.matchCosts)}
+                    </div>
+                  </div>
+
+                  <div className="match-summary-item">
+                    <div className="match-summary-item__label">Stimmung Δ</div>
+                    <div
+                      className="match-summary-item__value tnum"
+                      style={{
+                        color:
+                          report.moodDelta > 0
+                            ? 'var(--brand-accent)'
+                            : report.moodDelta < 0
+                              ? 'var(--accent-crimson)'
+                              : 'var(--text-secondary)',
+                      }}
+                    >
+                      {report.moodDelta > 0 ? `+${report.moodDelta}` : report.moodDelta}
+                    </div>
+                    <div className="match-summary-item__hint">
+                      Aktuell {userClub.teamMood}/100
+                    </div>
+                  </div>
+                </div>
+
+                {/* Next Fixture Preview + 1-Tap Play Actions */}
+                <div className="next-fixture-footer">
+                  {nextFixture && homeClub && awayClub && (
+                    <div className="next-fixture-preview">
+                      <span>
+                        <strong>Nächstes Spiel ({nextFixture.matchday}. SpT):</strong>{' '}
+                        {homeClub.name} vs. {awayClub.name}
+                      </span>
+                      <span className="pill pill--neutral">
+                        {nextFixture.homeClubId === userClub.id ? 'Heimspiel' : 'Auswärts'}
+                      </span>
+                    </div>
+                  )}
+
+                  <div className="action-row">
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--lg"
+                      onClick={onPlayMatchday}
+                    >
+                      <Play size={17} />
+                      Nächsten Spieltag spielen
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--lg"
+                      onClick={() => onPlayMultiple(5)}
+                    >
+                      <FastForward size={17} />
+                      5 Spieltage
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="card__header">
+                  <div>
+                    <h2 className="card__title">
+                      <Calendar size={18} />
+                      Nächstes Spiel ·{' '}
+                      {nextFixture ? `${nextFixture.matchday}. Spieltag` : 'Spielfrei'}
+                    </h2>
+                    <p className="card__subtitle">
+                      {nextFixture && homeClub
+                        ? `${homeClub.stadiumName} · ${userLeague.name}`
+                        : userLeague.name}
+                    </p>
+                  </div>
+                </div>
+
+                {nextFixture && homeClub && awayClub ? (
+                  <div className="match-preview">
+                    <div className="match-preview__team">
+                      <ClubCrestFromClub club={homeClub} size="md" />
+                      <div className="match-preview__team-name">{homeClub.name}</div>
+                      <span className="pill pill--neutral tnum">
+                        Ø {getClubAverageRating(homeClub).toFixed(1)} · Heim
+                      </span>
+                    </div>
+
+                    <div className="match-preview__vs">
+                      <span className="match-preview__vs-label">VS</span>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {nextFixture.matchday}. SpT
+                      </span>
+                    </div>
+
+                    <div className="match-preview__team">
+                      <ClubCrestFromClub club={awayClub} size="md" />
+                      <div className="match-preview__team-name">{awayClub.name}</div>
+                      <span className="pill pill--neutral tnum">
+                        Ø {getClubAverageRating(awayClub).toFixed(1)} · Auswärts
+                      </span>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="empty-state">Kein ausstehendes Ligaspiel gefunden.</div>
+                )}
+
+                <div className="action-row">
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--lg"
+                    onClick={onPlayMatchday}
+                  >
+                    <Play size={17} />
+                    Spieltag spielen
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--secondary btn--lg"
+                    onClick={() => onPlayMultiple(5)}
+                  >
+                    <FastForward size={17} />
+                    5 Spieltage
+                  </button>
+                </div>
+              </>
+            )}
+          </section>
+
+          {/* Kabinen-Event Card */}
+          {moodEvent && moodEventMeta && (
+            <section
+              className={`mood-event-card ${
+                moodEvent.moodDelta < 0
+                  ? 'mood-event-card--negative'
+                  : moodEvent.moodDelta === 0
+                    ? 'mood-event-card--neutral'
+                    : ''
+              }`}
+              aria-label="Kabinen-Event"
             >
-              <Award size={18} />
-              Nächste Saison starten
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="btn btn--primary btn--lg"
-                onClick={onPlayMatchday}
-              >
-                <Play size={17} />
-                Spieltag spielen
-              </button>
-              <button
-                type="button"
-                className="btn btn--secondary btn--lg"
-                onClick={() => onPlayMultiple(5)}
-              >
-                <FastForward size={17} />
-                5 Spieltage
-              </button>
-            </>
+              <div className="mood-event-card__top">
+                <div className="mood-event-card__who">
+                  <MessageCircle size={15} style={{ color: 'var(--text-muted)' }} />
+                  <span style={{ fontWeight: 700, color: 'var(--text-secondary)' }}>
+                    Kabinen-Event
+                  </span>
+                  <span style={{ color: 'var(--text-muted)' }}>·</span>
+                  <strong style={{ color: 'var(--text-primary)' }}>
+                    {moodEvent.playerName}
+                  </strong>
+                  <span
+                    className={`personality-badge personality-badge--${moodEventMeta.moodTone}`}
+                  >
+                    {moodEventMeta.label}
+                  </span>
+                </div>
+                <span
+                  className={`pill tnum ${
+                    moodEvent.moodDelta > 0
+                      ? 'pill--green'
+                      : moodEvent.moodDelta < 0
+                        ? 'pill--crimson'
+                        : 'pill--gold'
+                  }`}
+                >
+                  Stimmung {moodEvent.moodDelta > 0 ? `+${moodEvent.moodDelta}` : moodEvent.moodDelta}
+                </span>
+              </div>
+
+              <div className="mood-event-card__title">{moodEvent.title}</div>
+              <p className="mood-event-card__body">{moodEvent.description}</p>
+            </section>
           )}
-        </div>
-      </section>
+        </>
+      )}
 
       {/* Quick Status Strip */}
       <section className="stat-strip">

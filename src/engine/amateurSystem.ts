@@ -5,9 +5,51 @@ import type {
   GameState,
   NewsItem,
   Player,
+  PlayerPersonality,
   RecruitFactor,
   RecruitTalkResult,
 } from './types';
+
+export const PERSONALITY_META: Record<
+  PlayerPersonality,
+  { label: string; shortDesc: string; moodTone: 'positive' | 'mixed' | 'risk' }
+> = {
+  Teamplayer: {
+    label: 'Teamplayer',
+    shortDesc: 'Stärkt den Zusammenhalt und hält die Kabine ruhig.',
+    moodTone: 'positive',
+  },
+  Anführer: {
+    label: 'Anführer',
+    shortDesc: 'Geht voran und fängt die Truppe in Krisen auf.',
+    moodTone: 'positive',
+  },
+  Lokalpatriot: {
+    label: 'Lokalpatriot',
+    shortDesc: 'Identifiziert sich mit dem Ort – gut fürs Klima, hohe Treue.',
+    moodTone: 'positive',
+  },
+  Trainingsweltmeister: {
+    label: 'Trainingsweltmeister',
+    shortDesc: 'Immer voll da, reißt andere im Training mit.',
+    moodTone: 'positive',
+  },
+  Spaßvogel: {
+    label: 'Spaßvogel',
+    shortDesc: 'Hebt die Stimmung, kann aber mit Scherzen zu weit gehen.',
+    moodTone: 'mixed',
+  },
+  Egoist: {
+    label: 'Egoist',
+    shortDesc: 'Stark am Ball, aber unbeliebt – Risiko für schlechte Stimmung.',
+    moodTone: 'risk',
+  },
+  Systemsprenger: {
+    label: 'Systemsprenger',
+    shortDesc: 'Unberechenbar – hohes Risiko für Kabinen-Eklats.',
+    moodTone: 'risk',
+  },
+};
 
 export const FACILITY_META: Record<
   FacilityKey,
@@ -17,42 +59,42 @@ export const FACILITY_META: Record<
     label: 'Rasenplatz',
     description:
       'Gepflegter Rasen statt holprigem Ascheplatz – verbessert die Platzqualität, senkt das Verletzungsrisiko und zieht Fußballer an.',
-    baseCost: 2200,
+    baseCost: 1400,
     effectText: 'Platzqualität, weniger Verletzungsrisiko, zieht Fußballer an',
   },
   floodlights: {
     label: 'Flutlichtanlage',
     description:
       'Helle Masten für Abendtraining in der dunklen Jahreszeit und stimmungsvolle Freitagabend-Flutlichtspiele.',
-    baseCost: 1800,
+    baseCost: 1900,
     effectText: 'Abendtraining & Freitagabend-Flutlichtspiele',
   },
   dressingRooms: {
     label: 'Kabinen & Duschen',
     description:
       'Warmes Wasser, saubere Duschen und moderne Umkleiden – ein wichtiges Argument für neue Spieler.',
-    baseCost: 1900,
+    baseCost: 1200,
     effectText: 'Warmes Wasser & moderne Umkleiden – wichtig für neue Spieler',
   },
   clubhouse: {
     label: 'Vereinsheim & Ausschank',
     description:
       'Vom Bratwurststand bis zur gemütlichen Gaststube – sorgt für höhere Spieltagseinnahmen und bessere Teamstimmung.',
-    baseCost: 2500,
+    baseCost: 1500,
     effectText: 'Höhere Spieltagseinnahmen & bessere Teamstimmung',
   },
   trainingGear: {
     label: 'Trainingsmaterial',
     description:
       'Hochwertige Spielbälle, Hütchen, Leibchen und mobile Tore – fördert die gezielte Spielerentwicklung.',
-    baseCost: 1200,
+    baseCost: 850,
     effectText: 'Bälle, Hütchen, Tore – fördert Spielerentwicklung',
   },
   youthPitch: {
     label: 'Jugend- & Nebenplatz',
     description:
       'Entlastet den Hauptplatz im Trainingsbetrieb und lockt junge Talente aus dem Umland auf die Anlage.',
-    baseCost: 2000,
+    baseCost: 1600,
     effectText: 'Entlastet den Hauptplatz & lockt junge Talente an',
   },
 };
@@ -69,6 +111,7 @@ const FACILITY_KEYS: FacilityKey[] = [
 const MAX_FACILITY_LEVEL = 10;
 const MIN_SQUAD_SIZE = 13;
 const TALK_COOLDOWN_MATCHDAYS = 4;
+const TEAM_EVENT_COOLDOWN_MATCHDAYS = 4;
 
 type TeamEventType = 'stammtisch' | 'trainingslager' | 'vereinsfest';
 
@@ -84,33 +127,33 @@ interface TeamEventConfig {
 const TEAM_EVENTS: Record<TeamEventType, TeamEventConfig> = {
   stammtisch: {
     title: 'Mannschaftsabend im Vereinsheim',
-    cost: 250,
-    moodBoost: 5,
+    cost: 180,
+    moodBoost: 3,
     formBoost: 0,
     message:
-      'Gelungener Mannschaftsabend im Vereinsheim! Bei kühlen Getränken und guten Gesprächen wächst die Truppe weiter zusammen (+5 Teamstimmung).',
+      'Gelungener Mannschaftsabend im Vereinsheim! Bei kühlen Getränken und guten Gesprächen wächst die Truppe weiter zusammen (+3 Teamstimmung).',
     newsBody:
-      'Die Mannschaft traf sich zum gemeinsamen Mannschaftsabend im Vereinsheim. Der Zusammenhalt im Kader ist spürbar gestiegen (+5 Teamstimmung).',
+      'Die Mannschaft traf sich zum gemeinsamen Mannschaftsabend im Vereinsheim. Der Zusammenhalt im Kader ist spürbar gestiegen (+3 Teamstimmung).',
   },
   vereinsfest: {
     title: 'Dorffest & Saison-Grillabend',
-    cost: 750,
-    moodBoost: 8,
+    cost: 480,
+    moodBoost: 5,
     formBoost: 0,
     message:
-      'Voller Erfolg beim Dorffest & Saison-Grillabend! Spieler, Familien und Anhänger feierten bis spät in den Abend (+8 Teamstimmung).',
+      'Voller Erfolg beim Dorffest & Saison-Grillabend! Spieler, Familien und Anhänger feierten bis spät in den Abend (+5 Teamstimmung).',
     newsBody:
-      'Beim Dorffest & Saison-Grillabend rückten Mannschaft und Vereinsumfeld noch enger zusammen. Die Stimmung rund um den Sportplatz ist hervorragend (+8 Teamstimmung).',
+      'Beim Dorffest & Saison-Grillabend rückten Mannschaft und Vereinsumfeld noch enger zusammen. Die Stimmung rund um den Sportplatz ist hervorragend (+5 Teamstimmung).',
   },
   trainingslager: {
     title: 'Wochenend-Trainingslager',
-    cost: 1800,
-    moodBoost: 12,
-    formBoost: 3,
+    cost: 1200,
+    moodBoost: 8,
+    formBoost: 2,
     message:
-      'Intensives Wochenend-Trainingslager abgeschlossen! Die Mannschaft wirkt topfit und hochmotiviert (+12 Teamstimmung, +3 Form für alle Spieler).',
+      'Intensives Wochenend-Trainingslager abgeschlossen! Die Mannschaft wirkt topfit und hochmotiviert (+8 Teamstimmung, +2 Form für alle Spieler).',
     newsBody:
-      'Ein dreitägiges Wochenend-Trainingslager hat sich bezahlt gemacht: Neben taktischem Feinschliff gab es reichlich Teamgeist (+12 Teamstimmung, +3 Form für den gesamten Kader).',
+      'Ein dreitägiges Wochenend-Trainingslager hat sich bezahlt gemacht: Neben taktischem Feinschliff gab es reichlich Teamgeist (+8 Teamstimmung, +2 Form für den gesamten Kader).',
   },
 };
 
@@ -234,7 +277,7 @@ export function upgradeFacility(
   const updatedClub: Club = {
     ...userClub,
     cash: userClub.cash - cost,
-    teamMood: clamp(userClub.teamMood + 2, 0, 100),
+    teamMood: clamp(userClub.teamMood + 1, 0, 100),
     facilities: {
       ...userClub.facilities,
       [key]: nextLevel,
@@ -245,7 +288,7 @@ export function upgradeFacility(
     state,
     'club',
     `${meta.label} ausgebaut (Stufe ${nextLevel})`,
-    `${userClub.name} investiert ${formatEur(cost)} in die Sportanlage: ${meta.label} erreicht nun Stufe ${nextLevel}. Die Mannschaft freut sich über die verbesserten Bedingungen (+2 Teamstimmung).`,
+    `${userClub.name} investiert ${formatEur(cost)} in die Sportanlage: ${meta.label} erreicht nun Stufe ${nextLevel}. Die Mannschaft freut sich über die verbesserten Bedingungen (+1 Teamstimmung).`,
   );
 
   return {
@@ -270,6 +313,21 @@ export function organizeTeamEvent(
       state,
       message: '',
       error: 'Verein wurde nicht gefunden.',
+    };
+  }
+
+  if (
+    state.lastTeamEventMatchday !== undefined &&
+    state.matchday >= state.lastTeamEventMatchday &&
+    state.matchday - state.lastTeamEventMatchday < TEAM_EVENT_COOLDOWN_MATCHDAYS
+  ) {
+    const remaining =
+      TEAM_EVENT_COOLDOWN_MATCHDAYS -
+      (state.matchday - state.lastTeamEventMatchday);
+    return {
+      state,
+      message: '',
+      error: `Das letzte Team-Event ist noch zu frisch (noch ${remaining} ${remaining === 1 ? 'Spieltag' : 'Spieltage'} Pause).`,
     };
   }
 
@@ -312,6 +370,7 @@ export function organizeTeamEvent(
         [userClub.id]: updatedClub,
       },
       news: [newsItem, ...state.news],
+      lastTeamEventMatchday: state.matchday,
     },
     message: config.message,
   };

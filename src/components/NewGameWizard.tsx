@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { MapPin, Shield, Sparkles, Users } from 'lucide-react';
+import { MapPin, Moon, Shield, Sparkles, Sun, Users } from 'lucide-react';
 import type { NewGameConfig } from '../engine/types';
 import { KREISLIGA_OPTIONS } from '../engine/bavariaData';
 import { getPresetClubsForLeague } from '../engine/generator';
@@ -8,6 +8,8 @@ import { APP_VERSION } from '../version';
 
 interface NewGameWizardProps {
   onStartCareer: (config: NewGameConfig) => void;
+  theme: 'light' | 'dark';
+  onToggleTheme: () => void;
 }
 
 const PRIMARY_SWATCHES = [
@@ -32,7 +34,11 @@ const SECONDARY_SWATCHES = [
   '#f97316',
 ];
 
-export function NewGameWizard({ onStartCareer }: NewGameWizardProps) {
+export function NewGameWizard({
+  onStartCareer,
+  theme,
+  onToggleTheme,
+}: NewGameWizardProps) {
   const defaultLeagueId = KREISLIGA_OPTIONS[0]?.id ?? 'kl-wuerzburg-1';
   const [startingLeagueId, setStartingLeagueId] = useState<string>(defaultLeagueId);
   const [mode, setMode] = useState<'custom' | 'existing'>('custom');
@@ -92,9 +98,22 @@ export function NewGameWizard({ onStartCareer }: NewGameWizardProps) {
     <div className="wizard-page">
       <form className="wizard-shell" onSubmit={handleSubmit}>
         <header className="wizard-hero">
-          <div className="wizard-hero__eyebrow">
-            <Sparkles size={14} />
-            Vereinsboss {APP_VERSION} · Bayern / Raum Würzburg
+          <div className="wizard-hero__top">
+            <div className="wizard-hero__eyebrow">
+              <Sparkles size={14} />
+              Vereinsboss {APP_VERSION} · Bayern / Raum Würzburg
+            </div>
+            <button
+              type="button"
+              className="theme-toggle-btn theme-toggle-btn--pill"
+              onClick={onToggleTheme}
+              aria-label={
+                theme === 'dark' ? 'Zum Tagmodus wechseln' : 'Zum Nachtmodus wechseln'
+              }
+            >
+              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+              <span>{theme === 'dark' ? 'Tag' : 'Nacht'}</span>
+            </button>
           </div>
           <h1 className="wizard-hero__title">
             Vom Kreisliga-Sportplatz in die Bundesliga

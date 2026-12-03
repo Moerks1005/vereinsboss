@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { UserMinus, Users } from 'lucide-react';
 import type { GameState, Position } from '../engine/types';
 import { getClubAverageRating } from '../engine/generator';
+import { PERSONALITY_META } from '../engine/amateurSystem';
 import { getPositionClass, getRoleClass } from './formatters';
 
 interface SquadViewProps {
@@ -126,14 +127,24 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
               </tr>
             </thead>
             <tbody>
-              {sortedPlayers.map((player) => (
+              {sortedPlayers.map((player) => {
+                const personalityMeta = PERSONALITY_META[player.personality];
+                return (
                 <tr key={player.id}>
                   <td>
                     <span className={getPositionClass(player.position)}>{player.position}</span>
                   </td>
                   <td>
-                    <div style={{ fontWeight: 600 }}>{player.name}</div>
-                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 600 }}>{player.name}</span>
+                      <span
+                        className={`personality-badge personality-badge--${personalityMeta.moodTone}`}
+                        title={personalityMeta.shortDesc}
+                      >
+                        {personalityMeta.label}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: 2 }}>
                       Form {player.form} · Treue {player.loyalty}
                     </div>
                   </td>
@@ -178,7 +189,8 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
                     </button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

@@ -2,6 +2,15 @@ export type Position = 'TW' | 'ABW' | 'MIT' | 'STU';
 
 export type PlayingTimeRole = 'Stammspieler' | 'Rotation' | 'Bankdrücker';
 
+export type PlayerPersonality =
+  | 'Teamplayer'
+  | 'Anführer'
+  | 'Spaßvogel'
+  | 'Egoist'
+  | 'Systemsprenger'
+  | 'Lokalpatriot'
+  | 'Trainingsweltmeister';
+
 export interface Player {
   id: string;
   name: string;
@@ -12,10 +21,15 @@ export interface Player {
   potentialMax: number;
   truePotential: number;
   loyalty: number; // 1-100 (Beständigkeitswunsch / Vereinstreue)
+  personality: PlayerPersonality;
   form: number; // 1-100
   appearances: number;
   starts: number;
+  minutesPlayed: number;
   goals: number;
+  assists: number;
+  yellowCards: number;
+  redCards: number;
   playingTimeRole: PlayingTimeRole;
   joinedSeason: number;
   isTrialist?: boolean;
@@ -65,6 +79,41 @@ export interface MatchFixture {
   isCup?: boolean;
   cupRoundName?: string;
   attendance?: number;
+}
+
+export interface MatchEventNote {
+  minute: number;
+  type: 'goal' | 'yellow' | 'red';
+  playerName: string;
+  clubId: string;
+  assistPlayerName?: string;
+}
+
+export interface UserMatchReport {
+  fixtureId: string;
+  matchday: number;
+  competitionName: string;
+  isCup: boolean;
+  homeClubId: string;
+  awayClubId: string;
+  homeGoals: number;
+  awayGoals: number;
+  attendance: number;
+  grossRevenue: number;
+  matchCosts: number;
+  netIncome: number;
+  moodDelta: number;
+  events: MatchEventNote[];
+}
+
+export interface MoodEvent {
+  id: string;
+  matchday: number;
+  playerName: string;
+  personality: PlayerPersonality;
+  title: string;
+  description: string;
+  moodDelta: number;
 }
 
 export interface StandingRow {
@@ -161,6 +210,12 @@ export interface GameState {
   cup: CupCompetition;
   news: NewsItem[];
   history: SeasonSummary[];
+  lastUserMatchReport: UserMatchReport | null;
+  lastMoodEvent: MoodEvent | null;
+  lastTeamEventMatchday?: number;
+  seasonAttendanceTotal: number;
+  seasonHomeMatches: number;
+  seasonNetIncome: number;
 }
 
 export interface DataPackExport {
