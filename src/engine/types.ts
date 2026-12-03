@@ -1,0 +1,199 @@
+export type Position = 'TW' | 'ABW' | 'MIT' | 'STU';
+
+export type PlayingTimeRole = 'Stammspieler' | 'Rotation' | 'Bankdrücker';
+
+export interface Player {
+  id: string;
+  name: string;
+  age: number;
+  position: Position;
+  rating: number; // 1-99
+  potentialMin: number;
+  potentialMax: number;
+  truePotential: number;
+  loyalty: number; // 1-100 (Beständigkeitswunsch / Vereinstreue)
+  form: number; // 1-100
+  appearances: number;
+  starts: number;
+  goals: number;
+  playingTimeRole: PlayingTimeRole;
+  joinedSeason: number;
+  isTrialist?: boolean;
+}
+
+export interface Facilities {
+  pitch: number; // Rasenplatz (1-10)
+  floodlights: number; // Flutlicht (1-10)
+  dressingRooms: number; // Kabinen & Duschen (1-10)
+  clubhouse: number; // Vereinsheim (1-10)
+  trainingGear: number; // Trainingsmaterial (1-10)
+  youthPitch: number; // Jugendplatz (1-10)
+}
+
+export type FacilityKey = keyof Facilities;
+
+export interface Club {
+  id: string;
+  name: string;
+  shortName: string;
+  town: string;
+  primaryColor: string;
+  secondaryColor: string;
+  stadiumName: string;
+  stadiumCapacity: number;
+  leagueId: string;
+  isUserClub?: boolean;
+  teamMood: number; // 0-100
+  facilities: Facilities;
+  cash: number; // Vereinskasse in EUR
+  wageBudget: number; // 0 in Amateurligen (Tier 5-8)
+  transferBudget: number; // 0 in Amateurligen (Tier 5-8)
+  reputation: number; // 1-100
+  players: Player[];
+}
+
+export interface MatchFixture {
+  id: string;
+  leagueId: string;
+  matchday: number;
+  homeClubId: string;
+  awayClubId: string;
+  homeGoals: number | null;
+  awayGoals: number | null;
+  played: boolean;
+  isPlayoff?: boolean;
+  isCup?: boolean;
+  cupRoundName?: string;
+  attendance?: number;
+}
+
+export interface StandingRow {
+  clubId: string;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  points: number;
+}
+
+export interface League {
+  id: string;
+  name: string;
+  shortName: string;
+  tier: number; // 1 = 1. Liga ... 8 = Kreisliga
+  region: string;
+  isLocalCluster?: boolean;
+  isAmateur: boolean; // true for Tiers 5-8 (kein Gehalts-/Transferbudget)
+  promotionSpots: number;
+  promotionPlayoffSpots: number;
+  relegationPlayoffSpots: number;
+  relegationSpots: number;
+  clubIds: string[];
+  fixtures: MatchFixture[];
+  standings: StandingRow[];
+}
+
+export interface TrialistOffer {
+  id: string;
+  player: Player;
+  reason: string;
+  expiresMatchday: number;
+}
+
+export interface RecruitFactor {
+  label: string;
+  impact: 'positive' | 'neutral' | 'negative';
+  detail: string;
+}
+
+export interface RecruitTalkResult {
+  accepted: boolean;
+  chancePercent: number;
+  playerName: string;
+  fromClubName: string;
+  dialogue: string;
+  factors: RecruitFactor[];
+}
+
+export interface NewsItem {
+  id: string;
+  season: number;
+  matchday: number;
+  title: string;
+  body: string;
+  category: 'match' | 'recruiting' | 'club' | 'league' | 'cup';
+}
+
+export interface CupCompetition {
+  name: string;
+  currentRound: number;
+  roundName: string;
+  fixtures: MatchFixture[];
+  winnerClubId: string | null;
+}
+
+export interface SeasonSummary {
+  season: number;
+  leagueName: string;
+  tier: number;
+  finalPosition: number;
+  points: number;
+  promoted: boolean;
+  relegated: boolean;
+  cupResult: string;
+}
+
+export interface GameState {
+  version: number;
+  season: number;
+  matchday: number;
+  maxMatchdays: number;
+  phase: 'in_season' | 'season_end';
+  userClubId: string;
+  regionFocus: string;
+  leagues: Record<string, League>;
+  leagueOrder: string[];
+  clubs: Record<string, Club>;
+  trialists: TrialistOffer[];
+  talkedPlayerIds: Record<string, number>; // playerId -> matchday of last talk
+  cup: CupCompetition;
+  news: NewsItem[];
+  history: SeasonSummary[];
+}
+
+export interface DataPackExport {
+  version: number;
+  name: string;
+  regionFocus: string;
+  leagues: {
+    id: string;
+    name: string;
+    shortName: string;
+    tier: number;
+    region: string;
+  }[];
+  clubs: {
+    id: string;
+    name: string;
+    shortName: string;
+    town: string;
+    stadiumName: string;
+    primaryColor: string;
+    secondaryColor: string;
+    leagueId: string;
+  }[];
+}
+
+export interface NewGameConfig {
+  mode: 'custom' | 'existing';
+  startingLeagueId: string;
+  existingClubId?: string;
+  customClubName: string;
+  customShortName: string;
+  customTown: string;
+  customStadiumName: string;
+  primaryColor: string;
+  secondaryColor: string;
+}

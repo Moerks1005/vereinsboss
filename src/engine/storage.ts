@@ -1,0 +1,184 @@
+import type { Club, DataPackExport, GameState, League } from './types';
+
+const SAVE_STORAGE_KEY = 'vereinsboss_save_v1';
+
+function sanitizeText(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') {
+    return fallback;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : fallback;
+}
+
+function sanitizeColor(value: unknown, fallback: string): string {
+  if (typeof value !== 'string') {
+    return fallback;
+  }
+  const trimmed = value.trim();
+  return /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)
+    ? trimmed
+    : fallback;
+}
+
+export function saveGameState(state: GameState): void {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // Speicherfehler (z. B. privater Modus oder volles Kontingent) still abfangen
+  }
+}
+
+export function loadGameState(): GameState | null {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return null;
+    }
+    const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    if (
+      !parsed ||
+      typeof parsed !== 'object' ||
+      typeof (parsed as GameState).version !== 'number' ||
+      typeof (parsed as GameState).userClubId !== 'string' ||
+      typeof (parsed as GameState).clubs !== 'object' ||
+      (parsed as GameState).clubs === null ||
+      typeof (parsed as GameState).leagues !== 'object' ||
+      (parsed as GameState).leagues === null
+    ) {
+      return null;
+    }
+    return parsed as GameState;
+  } catch {
+    return null;
+  }
+}
+
+export function clearSavedGame(): void {
+  try {
+    if (typeof localStorage === 'undefined') {
+      return;
+    }
+    localStorage.removeItem(SAVE_STORAGE_KEY);
+  } catch {
+    // Fehler beim Löschen still abfangen
+  }
+}
+
+export function exportDataPack(state: GameState): DataPackExport {
+  const orderedLeagues: League[] =
+    state.leagueOrder.length > 0
+      ? state.leagueOrder
+          .map((id) => state.leagues[id])
+          .filter((league): league is League => Boolean(league))
+      : Object.values(state.leagues);
+
+  const leagues = orderedLeagues.map((league) => ({
+    id: league.id,
+    name: league.name,
+    shortName: league.shortName,
+    tier: league.tier,
+    region: league.region,
+  }));
+
+  const clubs = Object.values(state.clubs).map((club) => ({
+    id: club.id,
+    name: club.name,
+    shortName: club.shortName,
+    town: club.town,
+    stadiumName: club.stadiumName,
+    primaryColor: club.primaryColor,
+    secondaryColor: club.secondaryColor,
+    leagueId: club.leagueId,
+  }));
+
+  return {
+    version: state.version,
+    name: `Vereinsboss Datenpaket – ${state.regionFocus}`,
+    regionFocus: state.regionFocus,
+    leagues,
+    clubs,
+  };
+}
+
+export function applyDataPack(
+  state: GameState,
+  pack: DataPackExport,
+): { state: GameState; appliedClubs: number; appliedLeagues: number } {
+  if (!pack || typeof pack !== 'object') {
+    return { state, appliedClubs: 0, appliedLeagues: 0 };
+  }
+
+  let appliedLeagues = 0;
+  const updatedLeagues: Record<string, League> = { ...state.leagues };
+
+  if (Array.isArray(pack.leagues)) {
+    for (const leagueEntry of pack.leagues) {
+      if (!leagueEntry || typeof leagueEntry.id !== 'string') {
+        continue;
+      }
+      const existing = updatedLeagues[leagueEntry.id];
+      if (!existing) {
+        continue;
+      }
+
+      updatedLeagues[leagueEntry.id] = {
+        ...existing,
+        name: sanitizeText(leagueEntry.name, existing.name),
+        shortName: sanitizeText(leagueEntry.shortName, existing.shortName),
+        region: sanitizeText(leagueEntry.region, existing.region),
+      };
+      appliedLeagues += 1;
+    }
+  }
+
+  let appliedClubs = 0;
+  const updatedClubs: Record<string, Club> = { ...state.clubs };
+
+  if (Array.isArray(pack.clubs)) {
+    for (const clubEntry of pack.clubs) {
+      if (!clubEntry || typeof clubEntry.id !== 'string') {
+        continue;
+      }
+      const existing = updatedClubs[clubEntry.id];
+      if (!existing) {
+        continue;
+      }
+
+      updatedClubs[clubEntry.id] = {
+        ...existing,
+        name: sanitizeText(clubEntry.name, existing.name),
+        shortName: sanitizeText(clubEntry.shortName, existing.shortName),
+        town: sanitizeText(clubEntry.town, existing.town),
+        stadiumName: sanitizeText(clubEntry.stadiumName, existing.stadiumName),
+        primaryColor: sanitizeColor(
+          clubEntry.primaryColor,
+          existing.primaryColor,
+        ),
+        secondaryColor: sanitizeColor(
+          clubEntry.secondaryColor,
+          existing.secondaryColor,
+        ),
+      };
+      appliedClubs += 1;
+    }
+  }
+
+  const nextRegionFocus = sanitizeText(pack.regionFocus, state.regionFocus);
+
+  return {
+    state: {
+      ...state,
+      regionFocus: nextRegionFocus,
+      leagues: updatedLeagues,
+      clubs: updatedClubs,
+    },
+    appliedClubs,
+    appliedLeagues,
+  };
+}

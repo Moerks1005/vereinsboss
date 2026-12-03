@@ -1,0 +1,786 @@
+import type {
+  Club,
+  Facilities,
+  FacilityKey,
+  GameState,
+  NewsItem,
+  Player,
+  RecruitFactor,
+  RecruitTalkResult,
+} from './types';
+
+export const FACILITY_META: Record<
+  FacilityKey,
+  { label: string; description: string; baseCost: number; effectText: string }
+> = {
+  pitch: {
+    label: 'Rasenplatz',
+    description:
+      'Gepflegter Rasen statt holprigem Ascheplatz – verbessert die Platzqualität, senkt das Verletzungsrisiko und zieht Fußballer an.',
+    baseCost: 2200,
+    effectText: 'Platzqualität, weniger Verletzungsrisiko, zieht Fußballer an',
+  },
+  floodlights: {
+    label: 'Flutlichtanlage',
+    description:
+      'Helle Masten für Abendtraining in der dunklen Jahreszeit und stimmungsvolle Freitagabend-Flutlichtspiele.',
+    baseCost: 1800,
+    effectText: 'Abendtraining & Freitagabend-Flutlichtspiele',
+  },
+  dressingRooms: {
+    label: 'Kabinen & Duschen',
+    description:
+      'Warmes Wasser, saubere Duschen und moderne Umkleiden – ein wichtiges Argument für neue Spieler.',
+    baseCost: 1900,
+    effectText: 'Warmes Wasser & moderne Umkleiden – wichtig für neue Spieler',
+  },
+  clubhouse: {
+    label: 'Vereinsheim & Ausschank',
+    description:
+      'Vom Bratwurststand bis zur gemütlichen Gaststube – sorgt für höhere Spieltagseinnahmen und bessere Teamstimmung.',
+    baseCost: 2500,
+    effectText: 'Höhere Spieltagseinnahmen & bessere Teamstimmung',
+  },
+  trainingGear: {
+    label: 'Trainingsmaterial',
+    description:
+      'Hochwertige Spielbälle, Hütchen, Leibchen und mobile Tore – fördert die gezielte Spielerentwicklung.',
+    baseCost: 1200,
+    effectText: 'Bälle, Hütchen, Tore – fördert Spielerentwicklung',
+  },
+  youthPitch: {
+    label: 'Jugend- & Nebenplatz',
+    description:
+      'Entlastet den Hauptplatz im Trainingsbetrieb und lockt junge Talente aus dem Umland auf die Anlage.',
+    baseCost: 2000,
+    effectText: 'Entlastet den Hauptplatz & lockt junge Talente an',
+  },
+};
+
+const FACILITY_KEYS: FacilityKey[] = [
+  'pitch',
+  'floodlights',
+  'dressingRooms',
+  'clubhouse',
+  'trainingGear',
+  'youthPitch',
+];
+
+const MAX_FACILITY_LEVEL = 10;
+const MIN_SQUAD_SIZE = 13;
+const TALK_COOLDOWN_MATCHDAYS = 4;
+
+type TeamEventType = 'stammtisch' | 'trainingslager' | 'vereinsfest';
+
+interface TeamEventConfig {
+  title: string;
+  cost: number;
+  moodBoost: number;
+  formBoost: number;
+  message: string;
+  newsBody: string;
+}
+
+const TEAM_EVENTS: Record<TeamEventType, TeamEventConfig> = {
+  stammtisch: {
+    title: 'Mannschaftsabend im Vereinsheim',
+    cost: 250,
+    moodBoost: 5,
+    formBoost: 0,
+    message:
+      'Gelungener Mannschaftsabend im Vereinsheim! Bei kühlen Getränken und guten Gesprächen wächst die Truppe weiter zusammen (+5 Teamstimmung).',
+    newsBody:
+      'Die Mannschaft traf sich zum gemeinsamen Mannschaftsabend im Vereinsheim. Der Zusammenhalt im Kader ist spürbar gestiegen (+5 Teamstimmung).',
+  },
+  vereinsfest: {
+    title: 'Dorffest & Saison-Grillabend',
+    cost: 750,
+    moodBoost: 8,
+    formBoost: 0,
+    message:
+      'Voller Erfolg beim Dorffest & Saison-Grillabend! Spieler, Familien und Anhänger feierten bis spät in den Abend (+8 Teamstimmung).',
+    newsBody:
+      'Beim Dorffest & Saison-Grillabend rückten Mannschaft und Vereinsumfeld noch enger zusammen. Die Stimmung rund um den Sportplatz ist hervorragend (+8 Teamstimmung).',
+  },
+  trainingslager: {
+    title: 'Wochenend-Trainingslager',
+    cost: 1800,
+    moodBoost: 12,
+    formBoost: 3,
+    message:
+      'Intensives Wochenend-Trainingslager abgeschlossen! Die Mannschaft wirkt topfit und hochmotiviert (+12 Teamstimmung, +3 Form für alle Spieler).',
+    newsBody:
+      'Ein dreitägiges Wochenend-Trainingslager hat sich bezahlt gemacht: Neben taktischem Feinschliff gab es reichlich Teamgeist (+12 Teamstimmung, +3 Form für den gesamten Kader).',
+  },
+};
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function formatEur(amount: number): string {
+  return `${amount.toLocaleString('de-DE')} €`;
+}
+
+function createNewsItem(
+  state: GameState,
+  category: NewsItem['category'],
+  title: string,
+  body: string,
+): NewsItem {
+  const uniqueSuffix = Math.random().toString(36).slice(2, 8);
+  return {
+    id: `news_${state.season}_${state.matchday}_${Date.now()}_${uniqueSuffix}`,
+    season: state.season,
+    matchday: state.matchday,
+    title,
+    body,
+    category,
+  };
+}
+
+export function getFacilityScore(facilities: Facilities): number {
+  const sum = FACILITY_KEYS.reduce((acc, key) => acc + facilities[key], 0);
+  return Math.round((sum / FACILITY_KEYS.length) * 10) / 10;
+}
+
+export function getFacilityUpgradeCost(
+  key: FacilityKey,
+  currentLevel: number,
+): number {
+  const meta = FACILITY_META[key];
+  const level = clamp(Math.floor(currentLevel), 1, MAX_FACILITY_LEVEL - 1);
+  const raw = meta.baseCost * Math.pow(1.85, level - 1);
+  return Math.round(raw / 50) * 50;
+}
+
+export function getLeagueAverageFacilityScore(
+  state: GameState,
+  leagueId: string,
+): number {
+  const league = state.leagues[leagueId];
+  if (!league || league.clubIds.length === 0) {
+    return 0;
+  }
+
+  let total = 0;
+  let count = 0;
+  for (const clubId of league.clubIds) {
+    const club = state.clubs[clubId];
+    if (club) {
+      total += getFacilityScore(club.facilities);
+      count += 1;
+    }
+  }
+
+  if (count === 0) {
+    return 0;
+  }
+  return Math.round((total / count) * 10) / 10;
+}
+
+export function getLeagueAverageMood(
+  state: GameState,
+  leagueId: string,
+): number {
+  const league = state.leagues[leagueId];
+  if (!league || league.clubIds.length === 0) {
+    return 0;
+  }
+
+  let total = 0;
+  let count = 0;
+  for (const clubId of league.clubIds) {
+    const club = state.clubs[clubId];
+    if (club) {
+      total += club.teamMood;
+      count += 1;
+    }
+  }
+
+  if (count === 0) {
+    return 0;
+  }
+  return Math.round((total / count) * 10) / 10;
+}
+
+export function upgradeFacility(
+  state: GameState,
+  key: FacilityKey,
+): { state: GameState; error?: string } {
+  const userClub = state.clubs[state.userClubId];
+  if (!userClub) {
+    return { state, error: 'Verein wurde nicht gefunden.' };
+  }
+
+  const meta = FACILITY_META[key];
+  const currentLevel = userClub.facilities[key];
+  if (currentLevel >= MAX_FACILITY_LEVEL) {
+    return {
+      state,
+      error: `${meta.label} ist bereits auf der höchsten Stufe (${MAX_FACILITY_LEVEL}).`,
+    };
+  }
+
+  const cost = getFacilityUpgradeCost(key, currentLevel);
+  if (userClub.cash < cost) {
+    return {
+      state,
+      error: `Nicht genug Geld in der Vereinskasse (${formatEur(cost)} benötigt, aktuell ${formatEur(userClub.cash)}).`,
+    };
+  }
+
+  const nextLevel = currentLevel + 1;
+  const updatedClub: Club = {
+    ...userClub,
+    cash: userClub.cash - cost,
+    teamMood: clamp(userClub.teamMood + 2, 0, 100),
+    facilities: {
+      ...userClub.facilities,
+      [key]: nextLevel,
+    },
+  };
+
+  const newsItem = createNewsItem(
+    state,
+    'club',
+    `${meta.label} ausgebaut (Stufe ${nextLevel})`,
+    `${userClub.name} investiert ${formatEur(cost)} in die Sportanlage: ${meta.label} erreicht nun Stufe ${nextLevel}. Die Mannschaft freut sich über die verbesserten Bedingungen (+2 Teamstimmung).`,
+  );
+
+  return {
+    state: {
+      ...state,
+      clubs: {
+        ...state.clubs,
+        [userClub.id]: updatedClub,
+      },
+      news: [newsItem, ...state.news],
+    },
+  };
+}
+
+export function organizeTeamEvent(
+  state: GameState,
+  eventType: TeamEventType,
+): { state: GameState; message: string; error?: string } {
+  const userClub = state.clubs[state.userClubId];
+  if (!userClub) {
+    return {
+      state,
+      message: '',
+      error: 'Verein wurde nicht gefunden.',
+    };
+  }
+
+  const config = TEAM_EVENTS[eventType];
+  if (userClub.cash < config.cost) {
+    return {
+      state,
+      message: '',
+      error: `Nicht genug Geld in der Vereinskasse für „${config.title}“ (${formatEur(config.cost)} benötigt).`,
+    };
+  }
+
+  const updatedPlayers: Player[] =
+    config.formBoost > 0
+      ? userClub.players.map((player) => ({
+          ...player,
+          form: clamp(player.form + config.formBoost, 1, 100),
+        }))
+      : userClub.players;
+
+  const updatedClub: Club = {
+    ...userClub,
+    cash: userClub.cash - config.cost,
+    teamMood: clamp(userClub.teamMood + config.moodBoost, 0, 100),
+    players: updatedPlayers,
+  };
+
+  const newsItem = createNewsItem(
+    state,
+    'club',
+    config.title,
+    `${config.newsBody} (Kosten: ${formatEur(config.cost)})`,
+  );
+
+  return {
+    state: {
+      ...state,
+      clubs: {
+        ...state.clubs,
+        [userClub.id]: updatedClub,
+      },
+      news: [newsItem, ...state.news],
+    },
+    message: config.message,
+  };
+}
+
+export function signTrialist(state: GameState, trialistId: string): GameState {
+  const userClub = state.clubs[state.userClubId];
+  if (!userClub) {
+    return state;
+  }
+
+  const offer = state.trialists.find(
+    (entry) => entry.id === trialistId || entry.player.id === trialistId,
+  );
+  if (!offer) {
+    return state;
+  }
+
+  const signedPlayer: Player = {
+    ...offer.player,
+    isTrialist: false,
+    joinedSeason: state.season,
+  };
+
+  const updatedClub: Club = {
+    ...userClub,
+    players: [...userClub.players, signedPlayer],
+  };
+
+  const newsItem = createNewsItem(
+    state,
+    'recruiting',
+    `Neuzugang: ${signedPlayer.name} bleibt!`,
+    `Probespieler ${signedPlayer.name} (${signedPlayer.position}, ${signedPlayer.age} Jahre) hat im Probetraining überzeugt und schließt sich ab sofort ${userClub.name} an.`,
+  );
+
+  return {
+    ...state,
+    clubs: {
+      ...state.clubs,
+      [userClub.id]: updatedClub,
+    },
+    trialists: state.trialists.filter((entry) => entry.id !== offer.id),
+    news: [newsItem, ...state.news],
+  };
+}
+
+export function declineTrialist(
+  state: GameState,
+  trialistId: string,
+): GameState {
+  return {
+    ...state,
+    trialists: state.trialists.filter(
+      (entry) => entry.id !== trialistId && entry.player.id !== trialistId,
+    ),
+  };
+}
+
+export function releasePlayer(state: GameState, playerId: string): GameState {
+  const userClub = state.clubs[state.userClubId];
+  if (!userClub || userClub.players.length <= MIN_SQUAD_SIZE) {
+    return state;
+  }
+
+  const targetPlayer = userClub.players.find((p) => p.id === playerId);
+  if (!targetPlayer) {
+    return state;
+  }
+
+  const updatedClub: Club = {
+    ...userClub,
+    players: userClub.players.filter((p) => p.id !== playerId),
+  };
+
+  const newsItem = createNewsItem(
+    state,
+    'club',
+    `Abgang: ${targetPlayer.name} verlässt den Verein`,
+    `${targetPlayer.name} (${targetPlayer.position}) und ${userClub.name} gehen ab sofort getrennte Wege. Wir wünschen viel Erfolg für die Zukunft.`,
+  );
+
+  return {
+    ...state,
+    clubs: {
+      ...state.clubs,
+      [userClub.id]: updatedClub,
+    },
+    news: [newsItem, ...state.news],
+  };
+}
+
+interface InternalRecruitEvaluation {
+  chancePercent: number;
+  factors: RecruitFactor[];
+  deltas: {
+    playingTime: number;
+    mood: number;
+    facilities: number;
+    league: number;
+    loyalty: number;
+  };
+}
+
+function evaluateRecruitDetailed(
+  state: GameState,
+  targetClubId: string,
+  playerId: string,
+): InternalRecruitEvaluation {
+  const userClub = state.clubs[state.userClubId];
+  const targetClub = state.clubs[targetClubId];
+  const player = targetClub?.players.find((p) => p.id === playerId);
+  const userLeague = userClub ? state.leagues[userClub.leagueId] : undefined;
+  const targetLeague = targetClub
+    ? state.leagues[targetClub.leagueId]
+    : undefined;
+
+  if (!userClub || !targetClub || !player || !userLeague || !targetLeague) {
+    return {
+      chancePercent: 5,
+      factors: [
+        {
+          label: 'Verfügbarkeit',
+          impact: 'negative',
+          detail: 'Spieler- oder Vereinsdaten konnten nicht ermittelt werden.',
+        },
+      ],
+      deltas: {
+        playingTime: 0,
+        mood: 0,
+        facilities: 0,
+        league: 0,
+        loyalty: 0,
+      },
+    };
+  }
+
+  const factors: RecruitFactor[] = [];
+
+  // 1. Spielzeit-Status
+  let playingTimeDelta = 0;
+  if (player.playingTimeRole === 'Bankdrücker') {
+    playingTimeDelta = 24;
+    factors.push({
+      label: 'Spielzeit-Status',
+      impact: 'positive',
+      detail: 'Spielt aktuell kaum – sucht dringend Spielzeit (+24%)',
+    });
+  } else if (player.playingTimeRole === 'Rotation') {
+    playingTimeDelta = 8;
+    factors.push({
+      label: 'Spielzeit-Status',
+      impact: 'positive',
+      detail: 'Kommt nur sporadisch von der Bank (+8%)',
+    });
+  } else {
+    playingTimeDelta = -18;
+    factors.push({
+      label: 'Spielzeit-Status',
+      impact: 'negative',
+      detail: 'Ist fester Stammspieler bei seinem Verein (-18%)',
+    });
+  }
+
+  // 2. Teamstimmung-Vergleich
+  const moodDiff = userClub.teamMood - targetClub.teamMood;
+  const moodDelta = Math.round(clamp(moodDiff * 0.6, -20, 25));
+  const moodImpact: RecruitFactor['impact'] =
+    moodDelta >= 3 ? 'positive' : moodDelta <= -3 ? 'negative' : 'neutral';
+  const moodDetail =
+    moodImpact === 'positive'
+      ? `Eure Teamstimmung (${userClub.teamMood}) überzeugt gegenüber ${targetClub.shortName} (${targetClub.teamMood}) (+${moodDelta}%)`
+      : moodImpact === 'negative'
+        ? `Bei ${targetClub.shortName} herrscht bessere Stimmung (${targetClub.teamMood} vs. ${userClub.teamMood}) (${moodDelta}%)`
+        : `Ähnliche Stimmung in beiden Mannschaften (${userClub.teamMood} vs. ${targetClub.teamMood})`;
+  factors.push({
+    label: 'Teamstimmung',
+    impact: moodImpact,
+    detail: moodDetail,
+  });
+
+  // 3. Sportplatz-Ausstattung-Vergleich
+  const userFacilityScore = getFacilityScore(userClub.facilities);
+  const targetFacilityScore = getFacilityScore(targetClub.facilities);
+  const facilityDiff = userFacilityScore - targetFacilityScore;
+  const facilityDelta = Math.round(clamp(facilityDiff * 9, -20, 28));
+  const facilityImpact: RecruitFactor['impact'] =
+    facilityDelta >= 3
+      ? 'positive'
+      : facilityDelta <= -3
+        ? 'negative'
+        : 'neutral';
+  const userScoreStr = userFacilityScore.toFixed(1).replace('.', ',');
+  const targetScoreStr = targetFacilityScore.toFixed(1).replace('.', ',');
+  const facilityDetail =
+    facilityImpact === 'positive'
+      ? `Eure Anlage (${userScoreStr}) ist moderner als bei ${targetClub.shortName} (${targetScoreStr}) (+${facilityDelta}%)`
+      : facilityImpact === 'negative'
+        ? `Der Sportplatz von ${targetClub.shortName} (${targetScoreStr}) ist besser ausgestattet als eurer (${userScoreStr}) (${facilityDelta}%)`
+        : `Vergleichbare Sportplatz-Ausstattung (${userScoreStr} vs. ${targetScoreStr})`;
+  factors.push({
+    label: 'Sportplatz & Anlage',
+    impact: facilityImpact,
+    detail: facilityDetail,
+  });
+
+  // 4. Ligahöhe
+  const tierDiff = targetLeague.tier - userLeague.tier;
+  const leagueDelta = tierDiff * 14;
+  const leagueImpact: RecruitFactor['impact'] =
+    leagueDelta > 0 ? 'positive' : leagueDelta < 0 ? 'negative' : 'neutral';
+  const leagueDetail =
+    leagueDelta > 0
+      ? `Sportlicher Aufstieg in die ${userLeague.name} (+${leagueDelta}%)`
+      : leagueDelta < 0
+        ? `Müsste tiefer in die ${userLeague.name} wechseln (${leagueDelta}%)`
+        : `Gleiche Spielklasse (${userLeague.name})`;
+  factors.push({
+    label: 'Ligahöhe',
+    impact: leagueImpact,
+    detail: leagueDetail,
+  });
+
+  // 5. Vereinstreue / Beständigkeitswunsch
+  let loyaltyDelta = 0;
+  let loyaltyImpact: RecruitFactor['impact'] = 'neutral';
+  let loyaltyDetail = `Ausgeglichene Vereinsbindung (${player.loyalty}/100)`;
+
+  if (player.loyalty > 70) {
+    loyaltyDelta = Math.min(
+      -2,
+      -Math.round(((player.loyalty - 70) / 30) * 22),
+    );
+    loyaltyImpact = 'negative';
+    loyaltyDetail = `Hohe Vereinstreue (${player.loyalty}/100) – hängt stark an seiner Truppe (${loyaltyDelta}%)`;
+  } else if (player.loyalty < 35) {
+    loyaltyDelta = Math.max(
+      3,
+      Math.round(((35 - player.loyalty) / 35) * 10),
+    );
+    loyaltyImpact = 'positive';
+    loyaltyDetail = `Wechselbereit (Vereinstreue ${player.loyalty}/100) – offen für Neues (+${loyaltyDelta}%)`;
+  }
+
+  factors.push({
+    label: 'Vereinstreue',
+    impact: loyaltyImpact,
+    detail: loyaltyDetail,
+  });
+
+  const rawChance =
+    35 +
+    playingTimeDelta +
+    moodDelta +
+    facilityDelta +
+    leagueDelta +
+    loyaltyDelta;
+  const chancePercent = Math.round(clamp(rawChance, 5, 92));
+
+  return {
+    chancePercent,
+    factors,
+    deltas: {
+      playingTime: playingTimeDelta,
+      mood: moodDelta,
+      facilities: facilityDelta,
+      league: leagueDelta,
+      loyalty: loyaltyDelta,
+    },
+  };
+}
+
+export function evaluateRecruitChance(
+  state: GameState,
+  targetClubId: string,
+  playerId: string,
+): { chancePercent: number; factors: RecruitFactor[] } {
+  const { chancePercent, factors } = evaluateRecruitDetailed(
+    state,
+    targetClubId,
+    playerId,
+  );
+  return { chancePercent, factors };
+}
+
+function buildAcceptanceDialogue(
+  userClub: Club,
+  targetClub: Club,
+  deltas: InternalRecruitEvaluation['deltas'],
+): string {
+  const entries: { key: keyof typeof deltas; value: number }[] = [
+    { key: 'playingTime', value: deltas.playingTime },
+    { key: 'league', value: deltas.league },
+    { key: 'facilities', value: deltas.facilities },
+    { key: 'mood', value: deltas.mood },
+    { key: 'loyalty', value: deltas.loyalty },
+  ];
+  entries.sort((a, b) => b.value - a.value);
+  const top = entries[0];
+
+  if (top.value > 0) {
+    switch (top.key) {
+      case 'playingTime':
+        return `Ganz ehrlich: Bei ${targetClub.shortName} sitze ich zu oft draußen. Ich will am Sonntag wieder auf dem Platz stehen – ich bin dabei!`;
+      case 'league':
+        return `Die Chance, eine Liga höher bei ${userClub.name} zu spielen, lasse ich mir nicht entgehen. Wann ist das erste Training?`;
+      case 'facilities':
+        return `Eure Anlage hat mich echt beeindruckt – gepflegter Platz, vernünftige Kabinen. Da macht Fußball Spaß, ich schlage ein!`;
+      case 'mood':
+        return `Man hört im ganzen Kreis, was bei ${userClub.name} für eine geile Truppe zusammenwächst. Da will ich unbedingt ein Teil davon sein!`;
+      case 'loyalty':
+        return `Ich brauche einfach mal einen Tapetenwechsel und frischen Wind. Bei euch habe ich ein richtig gutes Bauchgefühl – ich komme!`;
+    }
+  }
+
+  return `Das Gespräch hat mich überzeugt! Ich schnüre meine Schuhe ab sofort für ${userClub.name} – wir sehen uns beim Training!`;
+}
+
+function buildRejectionDialogue(
+  targetClub: Club,
+  deltas: InternalRecruitEvaluation['deltas'],
+): string {
+  const entries: { key: keyof typeof deltas; value: number }[] = [
+    { key: 'playingTime', value: deltas.playingTime },
+    { key: 'loyalty', value: deltas.loyalty },
+    { key: 'facilities', value: deltas.facilities },
+    { key: 'mood', value: deltas.mood },
+    { key: 'league', value: deltas.league },
+  ];
+  entries.sort((a, b) => a.value - b.value);
+  const worst = entries[0];
+
+  if (worst.value < 0) {
+    switch (worst.key) {
+      case 'playingTime':
+        return `Ich bin hier bei ${targetClub.shortName} fester Stammspieler und hänge an der Truppe – ein Wechsel kommt für mich gerade nicht infrage.`;
+      case 'loyalty':
+        return `Danke für das Interesse, aber ich spiele hier schon lange mit meinen Kumpels zusammen. Die lasse ich nicht einfach hängen.`;
+      case 'facilities':
+        return `Nichts für ungut, aber euer Sportplatz und die Kabinen überzeugen mich noch nicht ganz. Wenn ihr da nachbessert, können wir gern nochmal sprechen.`;
+      case 'mood':
+        return `Man hört, dass es bei euch in der Kabine gerade etwas unruhig ist. Da bleibe ich lieber in meinem gewohnten Umfeld.`;
+      case 'league':
+        return `Sportlich eine Klasse tiefer zu gehen reizt mich aktuell leider nicht. Ich möchte mich weiter auf diesem Niveau messen.`;
+    }
+  }
+
+  return `Danke für das faire Gespräch, aber ich habe mich entschieden, erstmal bei ${targetClub.name} zu bleiben.`;
+}
+
+export function talkToPlayer(
+  state: GameState,
+  targetClubId: string,
+  playerId: string,
+): { state: GameState; result: RecruitTalkResult } {
+  const userClub = state.clubs[state.userClubId];
+  const targetClub = state.clubs[targetClubId];
+  const player = targetClub?.players.find((p) => p.id === playerId);
+
+  if (!userClub || !targetClub || !player) {
+    return {
+      state,
+      result: {
+        accepted: false,
+        chancePercent: 0,
+        playerName: player?.name ?? 'Unbekannter Spieler',
+        fromClubName: targetClub?.name ?? 'Unbekannter Verein',
+        dialogue: 'Das Gespräch konnte leider nicht stattfinden.',
+        factors: [],
+      },
+    };
+  }
+
+  const lastTalkMatchday = state.talkedPlayerIds[playerId];
+  if (
+    lastTalkMatchday !== undefined &&
+    state.matchday >= lastTalkMatchday &&
+    state.matchday - lastTalkMatchday < TALK_COOLDOWN_MATCHDAYS
+  ) {
+    const remaining =
+      TALK_COOLDOWN_MATCHDAYS - (state.matchday - lastTalkMatchday);
+    const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId);
+    return {
+      state,
+      result: {
+        accepted: false,
+        chancePercent: evaluation.chancePercent,
+        playerName: player.name,
+        fromClubName: targetClub.name,
+        dialogue: `Wir haben doch erst kürzlich miteinander gesprochen. Lass mir noch ${remaining} ${remaining === 1 ? 'Spieltag' : 'Spieltage'} Bedenkzeit.`,
+        factors: evaluation.factors,
+      },
+    };
+  }
+
+  const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId);
+  const accepted = Math.random() * 100 < evaluation.chancePercent;
+  const updatedTalkedPlayerIds: Record<string, number> = {
+    ...state.talkedPlayerIds,
+    [playerId]: state.matchday,
+  };
+
+  if (accepted) {
+    const movedPlayer: Player = {
+      ...player,
+      joinedSeason: state.season,
+      isTrialist: false,
+    };
+
+    const updatedTargetClub: Club = {
+      ...targetClub,
+      players: targetClub.players.filter((p) => p.id !== playerId),
+    };
+
+    const updatedUserClub: Club = {
+      ...userClub,
+      teamMood: clamp(userClub.teamMood + 1, 0, 100),
+      players: [...userClub.players, movedPlayer],
+    };
+
+    const dialogue = buildAcceptanceDialogue(
+      userClub,
+      targetClub,
+      evaluation.deltas,
+    );
+
+    const newsItem = createNewsItem(
+      state,
+      'recruiting',
+      `Ablösefreier Wechsel: ${player.name} kommt!`,
+      `${userClub.name} hat ${player.name} (${player.position}, ${player.age} Jahre) von ${targetClub.name} überzeugt. Der Neuzugang verstärkt ab sofort den Kader (+1 Teamstimmung).`,
+    );
+
+    return {
+      state: {
+        ...state,
+        clubs: {
+          ...state.clubs,
+          [targetClub.id]: updatedTargetClub,
+          [userClub.id]: updatedUserClub,
+        },
+        talkedPlayerIds: updatedTalkedPlayerIds,
+        news: [newsItem, ...state.news],
+      },
+      result: {
+        accepted: true,
+        chancePercent: evaluation.chancePercent,
+        playerName: player.name,
+        fromClubName: targetClub.name,
+        dialogue,
+        factors: evaluation.factors,
+      },
+    };
+  }
+
+  const dialogue = buildRejectionDialogue(targetClub, evaluation.deltas);
+
+  return {
+    state: {
+      ...state,
+      talkedPlayerIds: updatedTalkedPlayerIds,
+    },
+    result: {
+      accepted: false,
+      chancePercent: evaluation.chancePercent,
+      playerName: player.name,
+      fromClubName: targetClub.name,
+      dialogue,
+      factors: evaluation.factors,
+    },
+  };
+}
