@@ -1,0 +1,877 @@
+/* ==========================================================================
+   YOUTH ACADEMY VIEW (JUGENDAKADEMIE)
+   Scoped styles using design tokens from src/index.css (light & dark mode)
+   Mobile-first portrait layout: zero horizontal scroll at 360px–430px
+   ========================================================================== */
+
+.ya-root {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* ---- KPI Grid (4-col desktop, 2x2 mobile portrait) ---- */
+
+.ya-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ya-kpi-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ya-kpi-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.ya-kpi-card__icon {
+  color: var(--brand-accent);
+  flex-shrink: 0;
+}
+
+.ya-kpi-card__sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.3;
+}
+
+/* ---- League Debut Rule Banner ---- */
+
+.ya-rule-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--brand-accent-soft);
+  border: 1px solid var(--brand-accent-border);
+  color: var(--text-primary);
+  min-width: 0;
+}
+
+.ya-rule-box--amateur {
+  background: var(--accent-gold-soft);
+  border-color: var(--accent-gold-border);
+}
+
+.ya-rule-box__icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--brand-accent-border);
+  color: var(--brand-primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ya-rule-box--amateur .ya-rule-box__icon {
+  border-color: var(--accent-gold-border);
+  color: var(--accent-gold-text);
+}
+
+.ya-rule-box__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ya-rule-box__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.ya-rule-box__title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 14.5px;
+  color: var(--text-primary);
+}
+
+.ya-rule-box__summary {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--brand-primary);
+  line-height: 1.4;
+}
+
+.ya-rule-box--amateur .ya-rule-box__summary {
+  color: var(--accent-gold-text);
+}
+
+.ya-rule-box__note {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.4;
+}
+
+/* ---- Main Sub-Tabs (Jugendteams / Jugendscouting / Sichtungstage) ---- */
+
+.ya-subtabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 5px;
+  border-radius: var(--radius-md);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+}
+
+.ya-subtab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 13.5px;
+  min-width: 0;
+  transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.ya-subtab:hover {
+  color: var(--text-primary);
+}
+
+.ya-subtab.is-active {
+  background: var(--bg-surface);
+  color: var(--brand-primary);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-xs);
+}
+
+.ya-subtab__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ya-subtab__badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--accent-gold);
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+/* ---- Age Group Selector (U15–U19) ---- */
+
+.ya-age-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ya-age-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 9px 6px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  min-width: 0;
+  overflow: hidden;
+  transition: border-color 0.14s ease, background-color 0.14s ease, transform 0.08s ease;
+}
+
+.ya-age-pill:hover {
+  border-color: var(--border-strong);
+  background: var(--bg-hover);
+}
+
+.ya-age-pill.is-active {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: #ffffff;
+  box-shadow: var(--shadow-xs);
+}
+
+.ya-age-pill__group {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 15px;
+  line-height: 1.1;
+  color: var(--text-primary);
+}
+
+.ya-age-pill.is-active .ya-age-pill__group {
+  color: #ffffff;
+}
+
+.ya-age-pill__meta {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 1px 4px;
+  max-width: 100%;
+  font-size: 11px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.25;
+  color: var(--text-muted);
+}
+
+.ya-age-pill__meta-item {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ya-age-pill__meta-sep {
+  opacity: 0.6;
+}
+
+.ya-age-pill.is-active .ya-age-pill__meta {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+/* ---- Youth League Card ---- */
+
+.ya-league-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ya-league-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ya-league-card__stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ya-mini-stat {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 9px 10px;
+  min-width: 0;
+}
+
+.ya-mini-stat__label {
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.ya-mini-stat__value {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 16px;
+  color: var(--text-primary);
+  margin-top: 2px;
+}
+
+.ya-last-match {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+}
+
+.ya-last-match__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ya-last-match__label {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ya-last-match__fixture {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.ya-last-match__scorers {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* Compact Youth League Table (zero horizontal scroll on mobile) */
+.ya-standings-wrap {
+  border-top: 1px solid var(--border-subtle);
+  margin: 4px -20px -20px;
+  overflow: hidden;
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.ya-standings-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  table-layout: fixed;
+}
+
+.ya-standings-table th {
+  text-align: left;
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  padding: 8px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-table-head);
+}
+
+.ya-standings-table td {
+  padding: 8px 8px;
+  border-bottom: 1px solid var(--border-subtle);
+  vertical-align: middle;
+}
+
+.ya-standings-table tr:last-child td {
+  border-bottom: none;
+}
+
+.ya-standings-table tr.is-user-team {
+  background: var(--surface-user-row);
+  font-weight: 700;
+}
+
+.ya-standings-table .col-rank {
+  width: 30px;
+  text-align: center;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+
+.ya-standings-table .col-team {
+  width: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ya-standings-table .col-num {
+  width: 40px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.ya-standings-table .col-wide {
+  width: 68px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Youth Squad List (Desktop Table / Mobile Portrait Cards) ---- */
+
+.ya-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.ya-table-desktop {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+}
+
+.ya-cards-mobile {
+  display: none;
+}
+
+.ya-origin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ya-origin-badge--scouting {
+  background: var(--accent-slate-blue-soft);
+  color: var(--accent-slate-blue);
+  border-color: transparent;
+}
+
+.ya-origin-badge--sichtungstag {
+  background: var(--accent-gold-soft);
+  color: var(--accent-gold-text);
+  border-color: var(--accent-gold-border);
+}
+
+.ya-debut-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.ya-debut-reason {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
+
+.ya-player-card {
+  width: 100%;
+  min-width: 0;
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  background: var(--bg-surface);
+}
+
+.ya-player-card:last-child {
+  border-bottom: none;
+}
+
+.ya-player-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ya-player-card__identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ya-player-card__name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ya-player-card__name {
+  font-weight: 700;
+  font-size: 14.5px;
+  line-height: 1.25;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.ya-player-card__badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.ya-player-card__rating {
+  flex-shrink: 0;
+  min-width: 38px;
+  height: 32px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 8px;
+}
+
+.ya-player-card__stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ya-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.ya-stat-chip strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ya-player-card__footer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.ya-player-card__footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---- Scouting & Trial Day Forms & Candidate Cards ---- */
+
+.ya-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ya-form-label {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+}
+
+.ya-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ya-choice-btn {
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 12.5px;
+  padding: 7px 12px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.ya-choice-btn:hover {
+  border-color: var(--brand-accent);
+  color: var(--text-primary);
+}
+
+.ya-choice-btn.is-active {
+  background: var(--brand-primary);
+  border-color: var(--brand-primary);
+  color: #ffffff;
+}
+
+.ya-action-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.ya-cost-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ya-cost-summary__amount {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 18px;
+  color: var(--text-primary);
+}
+
+.ya-cost-summary__meta {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ya-active-mission {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border-radius: var(--radius-md);
+  background: var(--brand-accent-soft);
+  border: 1px solid var(--brand-accent-border);
+}
+
+.ya-active-mission__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.ya-active-mission__title {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 15.5px;
+  color: var(--brand-primary);
+}
+
+.ya-active-mission__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ya-trial-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ya-prospect-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.ya-prospect-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ya-prospect-card:last-child {
+  border-bottom: none;
+}
+
+.ya-prospect-card__main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.ya-prospect-card__info {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ya-prospect-card__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ya-empty-state {
+  padding: 26px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13.5px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ya-warning-text {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-crimson);
+}
+
+/* ---- Responsive Breakpoints ---- */
+
+@media (max-width: 767px) {
+  .ya-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .ya-subtab {
+    padding: 8px 6px;
+    font-size: 12.5px;
+    gap: 4px;
+  }
+
+  .ya-age-grid {
+    gap: 5px;
+  }
+
+  .ya-age-pill {
+    padding: 8px 4px;
+  }
+
+  .ya-age-pill__group {
+    font-size: 13.5px;
+  }
+
+  .ya-age-pill__meta {
+    font-size: 10px;
+  }
+
+  .ya-league-card__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ya-standings-table .hide-mobile {
+    display: none;
+  }
+
+  .ya-table-desktop {
+    display: none;
+  }
+
+  .ya-cards-mobile {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ya-trial-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ya-trial-metrics > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .ya-prospect-card {
+    padding: 13px 14px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ya-prospect-card__main {
+    flex: 1 1 auto;
+  }
+
+  .ya-prospect-card__actions {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    width: 100%;
+  }
+
+  .ya-action-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ya-action-bar .btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .ya-age-pill {
+    padding: 7px 3px;
+  }
+
+  .ya-age-pill__meta {
+    flex-direction: column;
+    gap: 1px;
+    font-size: 10px;
+  }
+
+  .ya-age-pill__meta-sep {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .ya-rule-box {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .ya-rule-box__icon {
+    width: 32px;
+    height: 32px;
+  }
+
+  .ya-subtab {
+    font-size: 12px;
+    padding: 8px 4px;
+  }
+
+  .ya-subtab__icon {
+    display: none;
+  }
+}

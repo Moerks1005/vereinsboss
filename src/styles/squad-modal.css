@@ -1,0 +1,585 @@
+/* ==========================================================================
+   SQUAD VIEW (RESPONSIVE PORTRAIT CARDS) & CLUB SQUAD MODAL
+   Scoped styles using design tokens from src/index.css (light & dark mode)
+   ========================================================================== */
+
+/* ---- Summary KPI Grid ---- */
+
+.squad-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.squad-kpi-dist {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 6px;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.squad-kpi-dist__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+}
+
+.squad-kpi-dist__pos {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* ---- Card Header & Position Filter ---- */
+
+.squad-list-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.squad-filter-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.squad-filter-btn {
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-weight: 600;
+  font-size: 12px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+  transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.squad-filter-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.squad-filter-btn.is-active {
+  background: var(--brand-primary);
+  color: #ffffff;
+  border-color: var(--brand-primary);
+}
+
+/* ---- Responsive Switch: Desktop Table vs. Mobile Portrait Cards ---- */
+
+.squad-table-desktop {
+  display: block;
+  width: 100%;
+  overflow-x: auto;
+}
+
+.squad-cards-mobile {
+  display: none;
+}
+
+/* ---- Player Card (Mobile Portrait, 0 horizontal scroll) ---- */
+
+.squad-player-card {
+  width: 100%;
+  min-width: 0;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--bg-surface);
+  transition: background-color 0.12s ease;
+}
+
+.squad-player-card:last-child {
+  border-bottom: none;
+}
+
+.squad-player-card:active {
+  background: var(--bg-hover);
+}
+
+/* Row 1: Position + Name + Personality + Rating */
+.squad-player-card__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.squad-player-card__identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.squad-player-card__name-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1;
+}
+
+.squad-player-card__name-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.squad-player-card__name {
+  font-weight: 700;
+  font-size: 14.5px;
+  line-height: 1.25;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.squad-player-card__rating {
+  flex-shrink: 0;
+  min-width: 38px;
+  height: 32px;
+  font-size: 14px;
+  font-weight: 700;
+  border-radius: 8px;
+}
+
+/* Row 2: Compact Meta Bar (Age, Potential, Playing Time Role) */
+.squad-player-card__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.squad-player-card__meta-left {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.squad-meta-sep {
+  color: var(--text-muted);
+  opacity: 0.65;
+}
+
+.squad-meta-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* Row 3: Stat Chips + Optional Action */
+.squad-player-card__bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.squad-player-card__stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.squad-stat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.squad-stat-chip strong {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.squad-stat-chip--card {
+  gap: 4px;
+}
+
+.squad-card-icon {
+  display: inline-block;
+  width: 7px;
+  height: 10px;
+  border-radius: 1.5px;
+  flex-shrink: 0;
+}
+
+.squad-card-icon--yellow {
+  background: var(--accent-gold);
+}
+
+.squad-card-icon--red {
+  background: var(--accent-crimson);
+}
+
+.squad-release-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.squad-empty-state {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--text-muted);
+  font-size: 13.5px;
+}
+
+/* ---- Desktop Table Card Badges ---- */
+
+.squad-table-cards {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ==========================================================================
+   CLUB SQUAD MODAL
+   ========================================================================== */
+
+.club-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(9, 16, 13, 0.66);
+  backdrop-filter: blur(2px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  z-index: 1060;
+}
+
+.club-modal-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  width: 100%;
+  max-width: 820px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-md);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.club-modal-header {
+  padding: 16px 20px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: var(--bg-surface);
+  flex-shrink: 0;
+}
+
+.club-modal-header__top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.club-modal-club {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex: 1;
+}
+
+.club-modal-club__info {
+  min-width: 0;
+  flex: 1;
+}
+
+.club-modal-club__title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.club-modal-club__name {
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 800;
+  color: var(--text-primary);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.club-modal-club__meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.club-modal-close {
+  flex-shrink: 0;
+  padding: 6px;
+  min-width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Modal KPI Strip */
+.club-modal-kpis {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.club-modal-kpi {
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  min-width: 0;
+}
+
+.club-modal-kpi__label {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.club-modal-kpi__value {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  margin-top: 2px;
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.club-modal-kpi__sub {
+  font-family: var(--font-body);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.club-modal-kpi__sub--good {
+  color: var(--brand-primary);
+}
+
+.club-modal-kpi__sub--mid {
+  color: var(--accent-gold-text);
+}
+
+.club-modal-kpi__sub--low {
+  color: var(--accent-crimson);
+}
+
+/* Modal Filter Bar */
+.club-modal-filters {
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-table-head);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+/* Modal Scrollable Body */
+.club-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Modal Footer */
+.club-modal-footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface-table-head);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.club-modal-footer__meta {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.club-modal-footer__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+
+/* ==========================================================================
+   MOBILE PORTRAIT BREAKPOINT (< 768px)
+   ========================================================================== */
+
+@media (max-width: 767px) {
+  .squad-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .squad-list-header {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px 14px;
+  }
+
+  .squad-filter-bar {
+    gap: 5px;
+  }
+
+  .squad-filter-btn {
+    padding: 5px 10px;
+    font-size: 11.5px;
+  }
+
+  .squad-table-desktop {
+    display: none;
+  }
+
+  .squad-cards-mobile {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    overflow-x: hidden;
+  }
+
+  .club-modal-backdrop {
+    padding: 8px;
+    align-items: flex-end;
+  }
+
+  .club-modal-panel {
+    max-height: 92vh;
+    border-radius: var(--radius-lg);
+  }
+
+  .club-modal-header {
+    padding: 14px 14px 12px;
+    gap: 10px;
+  }
+
+  .club-modal-club__name {
+    font-size: 16.5px;
+  }
+
+  .club-modal-kpis {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .club-modal-kpi {
+    padding: 7px 9px;
+  }
+
+  .club-modal-kpi__value {
+    font-size: 14px;
+  }
+
+  .club-modal-filters {
+    padding: 9px 14px;
+  }
+
+  .club-modal-footer {
+    padding: 10px 14px;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .club-modal-footer__meta {
+    display: none;
+  }
+
+  .club-modal-footer__actions {
+    margin-left: 0;
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .club-modal-footer__actions .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+
+/* Extra-narrow phones (<= 380px) */
+@media (max-width: 380px) {
+  .squad-player-card {
+    padding: 11px 12px;
+  }
+
+  .squad-player-card__name {
+    font-size: 13.5px;
+  }
+
+  .squad-stat-chip {
+    font-size: 10.5px;
+    padding: 2px 6px;
+  }
+}

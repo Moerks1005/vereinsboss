@@ -27,6 +27,10 @@ import {
   randInt,
   recalculatePlayingTimeRoles,
 } from './generator.ts';
+import {
+  advanceYouthAcademyForNewSeason,
+  simulateYouthMatchday,
+} from './youthAcademy.ts';
 
 const CUP_ROUND_MATCHDAYS: Record<number, number> = {
   1: 4,
@@ -718,66 +722,166 @@ function simulateCupRoundIfScheduled(state: GameState, matchday: number): void {
   cup.roundName = nextRoundName;
 }
 
-function maybeTriggerMoodEvent(state: GameState, matchday: number): void {
-  state.lastMoodEvent = null;
-  const userClub = state.clubs[state.userClubId];
-  if (!userClub || userClub.players.length === 0) return;
+function formatSigned(val: number): string {
+  return val >= 0 ? `+${val}` : `${val}`;
+}
 
-  // ~35% chance per matchday to trigger a personality-driven mood event
-  if (Math.random() >= 0.35) return;
+function maybeTriggerMoodEvent(state: GameState, matchday: number): MoodEvent | null {
+  state.lastMoodEvent = null;
+  state.recentMoodEvents = [];
+  const userClub = state.clubs[state.userClubId];
+  if (!userClub || userClub.players.length === 0) return null;
+
+  const dryStreak = state.moodEventDryStreak ?? 0;
+  const guaranteed = dryStreak >= 2;
+
+  // ~45% base chance per matchday, guaranteed after 2 dry matchdays
+  if (!guaranteed && Math.random() >= 0.45) {
+    state.moodEventDryStreak = dryStreak + 1;
+    return null;
+  }
+
+  state.moodEventDryStreak = 0;
 
   const player = userClub.players[Math.floor(Math.random() * userClub.players.length)];
   let title = '';
   let description = '';
   let moodDelta = 0;
+  let formDelta: number | undefined;
+  let formScope: 'player' | 'team' = 'player';
 
   switch (player.personality) {
     case 'Spaßvogel': {
-      if (Math.random() < 0.65) {
+      const roll = Math.random();
+      if (roll < 0.4) {
         moodDelta = randInt(3, 5);
+        formDelta = randInt(2, 4);
+        formScope = 'player';
         title = `${player.name} bringt die Kabine zum Lachen`;
         description = `Mit trockenen Sprüchen und guter Laune sorgt Spaßvogel ${player.name} für beste Stimmung nach dem Training.`;
+      } else if (roll < 0.72) {
+        moodDelta = randInt(2, 4);
+        title = `Legendäre Kabinen-Playlist von ${player.name}`;
+        description = `${player.name} legt vor dem Abschlusstraining seine neue Kabinen-Playlist auf – die ganze Truppe ist locker und fokussiert.`;
       } else {
         moodDelta = -randInt(4, 6);
+        formDelta = -randInt(2, 4);
+        formScope = 'player';
         title = `${player.name} geht mit einem Scherz zu weit`;
         description = `Ein überzogener Kabinenstreich von ${player.name} kommt bei Teilen der Mannschaft gar nicht gut an.`;
       }
       break;
     }
     case 'Egoist': {
-      moodDelta = -randInt(4, 7);
-      title = `Unruhe durch ${player.name}`;
-      description = `${player.name} meckert offen über seine Mitspieler und sorgt für gereizte Stimmung in der Kabine.`;
+      if (Math.random() < 0.6) {
+        moodDelta = -randInt(4, 7);
+        title = `Unruhe durch ${player.name}`;
+        description = `${player.name} meckert offen über seine Mitspieler und sorgt für gereizte Stimmung in der Kabine.`;
+      } else {
+        moodDelta = -randInt(3, 5);
+        formDelta = randInt(3, 6);
+        formScope = 'player';
+        title = `${player.name} zieht sein eigenes Ding durch`;
+        description = `Im Trainingsspiel ignoriert Egoist ${player.name} freie Mitspieler, schließt aber selbst eiskalt ab – gut für sein Ego, schlecht fürs Klima.`;
+      }
       break;
     }
     case 'Systemsprenger': {
-      moodDelta = -randInt(6, 10);
-      title = `Eklat im Training um ${player.name}!`;
-      description = `Systemsprenger ${player.name} gerät im Training heftig mit Mitspielern aneinander – die Kabine ist spürbar geladen.`;
+      if (Math.random() < 0.65) {
+        moodDelta = -randInt(6, 9);
+        formDelta = -randInt(2, 3);
+        formScope = 'team';
+        title = `Eklat im Training um ${player.name}!`;
+        description = `Systemsprenger ${player.name} gerät im Training heftig mit Mitspielern aneinander – die Kabine ist spürbar geladen.`;
+      } else {
+        moodDelta = -randInt(4, 7);
+        formDelta = -randInt(4, 6);
+        formScope = 'player';
+        title = `${player.name} verweigert taktische Anweisungen`;
+        description = `Nach einer Diskussion über die Aufstellung verlässt ${player.name} wütend vorzeitig den Platz.`;
+      }
       break;
     }
     case 'Anführer': {
-      moodDelta = randInt(3, 5);
-      title = `Starke Ansprache von ${player.name}`;
-      description = `Anführer ${player.name} schwört das Team in der Kabine ein und stärkt den Glauben an die eigene Stärke.`;
+      if (Math.random() < 0.55) {
+        moodDelta = randInt(3, 6);
+        formDelta = randInt(2, 3);
+        formScope = 'team';
+        title = `Starke Ansprache von ${player.name}`;
+        description = `Anführer ${player.name} schwört das Team in der Kabine ein und stärkt den Glauben an die eigene Stärke.`;
+      } else {
+        moodDelta = randInt(3, 5);
+        formDelta = randInt(3, 5);
+        formScope = 'player';
+        title = `${player.name} geht im Training voran`;
+        description = `Mit klarer Kommunikation und vollem Einsatz übernimmt ${player.name} Verantwortung und reißt die Mannschaft mit.`;
+      }
       break;
     }
-    case 'Teamplayer':
+    case 'Teamplayer': {
+      if (Math.random() < 0.55) {
+        moodDelta = randInt(3, 5);
+        title = `${player.name} stärkt den Zusammenhalt`;
+        description = `Teamplayer ${player.name} organisiert einen gemeinsamen Mannschaftsabend im Vereinsheim – alle ziehen wieder an einem Strang.`;
+      } else {
+        moodDelta = randInt(2, 4);
+        formDelta = randInt(2, 3);
+        formScope = 'team';
+        title = `Vorbildlicher Teamgeist von ${player.name}`;
+        description = `${player.name} hilft den jüngeren Spielern nach dem Training bei den Standards und schweißt die Truppe noch enger zusammen.`;
+      }
+      break;
+    }
     case 'Lokalpatriot': {
-      moodDelta = randInt(2, 4);
-      title = `${player.name} stärkt den Zusammenhalt`;
-      description = `${player.name} organisiert einen gemeinsamen Mannschaftsabend im Vereinsheim – alle ziehen wieder an einem Strang.`;
+      if (Math.random() < 0.55) {
+        moodDelta = randInt(3, 5);
+        formDelta = randInt(3, 6);
+        formScope = 'player';
+        title = `${player.name} lebt den Verein`;
+        description = `Lokalpatriot ${player.name} packt nach dem Training beim Platzaufbau mit an und erinnert alle daran, wofür das Wappen auf der Brust steht.`;
+      } else {
+        moodDelta = randInt(2, 5);
+        title = `Heimatstolz rund um ${player.name}`;
+        description = `${player.name} trommelt Freunde und Nachbarn aus dem Ort für das nächste Spiel zusammen – die Vorfreude am Sportplatz steigt.`;
+      }
       break;
     }
     case 'Trainingsweltmeister': {
-      moodDelta = randInt(2, 3);
-      title = `${player.name} reißt die Truppe im Training mit`;
-      description = `Mit vorbildlichem Einsatz im Training pusht ${player.name} das gesamte Team zu mehr Leidenschaft.`;
+      if (Math.random() < 0.55) {
+        moodDelta = randInt(2, 4);
+        formDelta = randInt(4, 7);
+        formScope = 'player';
+        title = `${player.name} überragt in jeder Einheit`;
+        description = `Trainingsweltmeister ${player.name} spult Extraschichten ab und präsentiert sich in bestechender Frühform.`;
+      } else {
+        moodDelta = randInt(2, 3);
+        formDelta = randInt(2, 3);
+        formScope = 'team';
+        title = `${player.name} reißt die Truppe im Training mit`;
+        description = `Mit vorbildlichem Einsatz und hohem Tempo pusht ${player.name} das gesamte Team zu mehr Leidenschaft.`;
+      }
       break;
     }
   }
 
   userClub.teamMood = clamp(userClub.teamMood + moodDelta, 15, 98);
+
+  if (formDelta !== undefined && formDelta !== 0) {
+    if (formScope === 'team') {
+      for (const p of userClub.players) {
+        p.form = clamp(p.form + formDelta, 30, 99);
+      }
+    } else {
+      player.form = clamp(player.form + formDelta, 30, 99);
+    }
+  }
+
+  const parts: string[] = [`Teamstimmung ${formatSigned(moodDelta)}`];
+  if (formDelta !== undefined && formDelta !== 0) {
+    const scopeLabel = formScope === 'team' ? 'Team' : player.name;
+    parts.push(`Form ${formatSigned(formDelta)} (${scopeLabel})`);
+  }
+  const effectSummary = parts.join(' · ');
 
   const event: MoodEvent = {
     id: makeId('mood'),
@@ -787,16 +891,21 @@ function maybeTriggerMoodEvent(state: GameState, matchday: number): void {
     title,
     description,
     moodDelta,
+    formDelta,
+    effectSummary,
   };
-  state.lastMoodEvent = event;
 
-  const sign = moodDelta >= 0 ? `+${moodDelta}` : `${moodDelta}`;
+  state.lastMoodEvent = event;
+  state.recentMoodEvents = [event];
+
   addNews(
     state,
     title,
-    `${description} (Teamstimmung ${sign})`,
+    `${description} (${effectSummary})`,
     'club',
   );
+
+  return event;
 }
 
 export function advanceMatchday(state: GameState): GameState {
@@ -811,6 +920,7 @@ export function advanceMatchday(state: GameState): GameState {
 
   // Clear previous matchday's mood event
   next.lastMoodEvent = null;
+  next.recentMoodEvents = [];
 
   // Simulate all unplayed league fixtures for current matchday
   for (const leagueId of next.leagueOrder) {
@@ -890,7 +1000,10 @@ export function advanceMatchday(state: GameState): GameState {
   // Simulate scheduled Bavarian Cup round
   simulateCupRoundIfScheduled(next, currentMd);
 
-  // Trigger optional personality-driven mood event (~35% chance)
+  // Simulate youth academy leagues (U15–U19) and resolve scouting
+  simulateYouthMatchday(next, currentMd);
+
+  // Trigger personality-driven mood event (~45% chance, guaranteed after 2 dry matchdays)
   maybeTriggerMoodEvent(next, currentMd);
 
   // Expire old trialists and generate fresh ones every 3 matchdays
@@ -953,10 +1066,25 @@ export function advanceMatchday(state: GameState): GameState {
 export function advanceMultipleMatchdays(state: GameState, count: number): GameState {
   let current = state;
   const steps = Math.max(1, Math.floor(count));
+  const collectedMoodEvents: MoodEvent[] = [];
+
   for (let i = 0; i < steps; i++) {
     if (current.phase === 'season_end') break;
     current = advanceMatchday(current);
+    if (current.lastMoodEvent) {
+      collectedMoodEvents.push(current.lastMoodEvent);
+    }
   }
+
+  if (collectedMoodEvents.length > 0) {
+    const newestFirst = [...collectedMoodEvents].reverse();
+    current = {
+      ...current,
+      recentMoodEvents: newestFirst,
+      lastMoodEvent: newestFirst[0],
+    };
+  }
+
   return current;
 }
 
@@ -1302,6 +1430,9 @@ export function startNextSeason(state: GameState): GameState {
   // Age, retire, develop players and reset stats
   progressSquadsForNewSeason(next, newSeason);
 
+  // Advance youth academy teams (U15->U16->U17->U18->U19, fresh U15 intake, new youth leagues)
+  advanceYouthAcademyForNewSeason(next);
+
   // Generate fresh round-robin fixtures and initial standings for all leagues
   for (const lid of next.leagueOrder) {
     const lg = next.leagues[lid];
@@ -1315,6 +1446,8 @@ export function startNextSeason(state: GameState): GameState {
   next.talkedPlayerIds = {};
   next.lastUserMatchReport = null;
   next.lastMoodEvent = null;
+  next.recentMoodEvents = [];
+  next.moodEventDryStreak = 0;
   next.seasonAttendanceTotal = 0;
   next.seasonHomeMatches = 0;
   next.seasonNetIncome = 0;

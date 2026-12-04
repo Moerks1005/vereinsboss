@@ -114,6 +114,97 @@ export interface MoodEvent {
   title: string;
   description: string;
   moodDelta: number;
+  formDelta?: number;
+  effectSummary: string;
+}
+
+export type YouthAgeGroup = 'U15' | 'U16' | 'U17' | 'U18' | 'U19';
+
+export type YouthPlayerOrigin = 'akademie' | 'scouting' | 'sichtungstag';
+
+export type YouthScoutFocus = 'ALL' | Position;
+
+export interface YouthPlayer {
+  id: string;
+  name: string;
+  age: number;
+  ageGroup: YouthAgeGroup;
+  position: Position;
+  rating: number;
+  potentialMin: number;
+  potentialMax: number;
+  truePotential: number;
+  personality: PlayerPersonality;
+  form: number;
+  goals: number;
+  appearances: number;
+  scoutedAtMatchday: number;
+  origin: YouthPlayerOrigin;
+}
+
+export interface YouthLeagueTeamRow {
+  teamId: string;
+  name: string;
+  isUserTeam: boolean;
+  strength: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  goalsFor: number;
+  goalsAgainst: number;
+  points: number;
+}
+
+export interface YouthMatchResult {
+  matchday: number;
+  opponentName: string;
+  isHome: boolean;
+  userGoals: number;
+  opponentGoals: number;
+  scorers: string[];
+}
+
+export interface YouthLeague {
+  ageGroup: YouthAgeGroup;
+  name: string;
+  teams: YouthLeagueTeamRow[];
+  lastResult: YouthMatchResult | null;
+}
+
+export interface YouthTeam {
+  ageGroup: YouthAgeGroup;
+  players: YouthPlayer[];
+  league: YouthLeague;
+}
+
+export interface YouthScoutingAssignment {
+  id: string;
+  focus: YouthScoutFocus;
+  targetGroup: YouthAgeGroup | 'ALL';
+  startedMatchday: number;
+  completesAtMatchday: number;
+  cost: number;
+}
+
+export interface YouthAcademyState {
+  teams: Record<YouthAgeGroup, YouthTeam>;
+  activeScouting: YouthScoutingAssignment | null;
+  scoutedProspects: YouthPlayer[];
+  trialDayCandidates: YouthPlayer[];
+  trialDaysUsedThisSeason: number;
+  lastTrialDayMatchday: number | null;
+  promotedCount: number;
+  graduatedLastSeason: string[];
+}
+
+export interface LeagueDebutRule {
+  tier: number;
+  minAgeDirect: number;
+  minAgeSpecial: number | null;
+  regulationName: string;
+  summary: string;
+  specialNote: string | null;
 }
 
 export interface StandingRow {
@@ -212,7 +303,10 @@ export interface GameState {
   history: SeasonSummary[];
   lastUserMatchReport: UserMatchReport | null;
   lastMoodEvent: MoodEvent | null;
+  recentMoodEvents: MoodEvent[];
+  moodEventDryStreak: number;
   lastTeamEventMatchday?: number;
+  youthAcademy: YouthAcademyState;
   seasonAttendanceTotal: number;
   seasonHomeMatches: number;
   seasonNetIncome: number;

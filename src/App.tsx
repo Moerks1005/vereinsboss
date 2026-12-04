@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Building2,
+  GraduationCap,
   LayoutDashboard,
   Moon,
   Sun,
@@ -14,6 +15,8 @@ import type {
   GameState,
   NewGameConfig,
   RecruitTalkResult,
+  YouthAgeGroup,
+  YouthScoutFocus,
 } from './engine/types';
 import { createInitialGameState } from './engine/generator';
 import {
@@ -30,6 +33,15 @@ import {
   upgradeFacility,
 } from './engine/amateurSystem';
 import {
+  acceptTrialDayPlayer,
+  declineTrialDayPlayer,
+  dismissYouthProspect,
+  organizeTrialDay,
+  promoteYouthPlayerToFirstTeam,
+  signYouthProspect,
+  startYouthScouting,
+} from './engine/youthAcademy';
+import {
   applyDataPack,
   clearSavedGame,
   loadGameState,
@@ -40,11 +52,12 @@ import { NewGameWizard } from './components/NewGameWizard';
 import { DashboardView } from './components/DashboardView';
 import { LeaguesView } from './components/LeaguesView';
 import { SquadView } from './components/SquadView';
+import { YouthAcademyView } from './components/YouthAcademyView';
 import { RecruitingView } from './components/RecruitingView';
 import { ClubView } from './components/ClubView';
 import { APP_VERSION } from './version';
 
-type TabId = 'dashboard' | 'leagues' | 'squad' | 'recruiting' | 'club';
+type TabId = 'dashboard' | 'leagues' | 'squad' | 'youth' | 'recruiting' | 'club';
 type ThemeMode = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'vereinsboss_theme';
@@ -69,27 +82,37 @@ function getInitialTheme(): ThemeMode {
 }
 
 interface ToastState {
+  id: number;
   message: string;
   isError?: boolean;
+  durationMs: number;
 }
 
 const NAV_ITEMS: { id: TabId; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'dashboard', label: 'Übersicht', icon: LayoutDashboard },
   { id: 'leagues', label: 'Ligen', icon: Trophy },
   { id: 'squad', label: 'Kader', icon: Users },
+  { id: 'youth', label: 'Jugend', icon: GraduationCap },
   { id: 'recruiting', label: 'Scouting', icon: UserPlus },
   { id: 'club', label: 'Verein', icon: Building2 },
 ];
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
-  const [gameState, setGameState] = useState<GameState | null>(() => loadGameState());
+  const [initialSavedState] = useState<GameState | null>(() => loadGameState());
+  const [gameState, setGameState] = useState<GameState | null>(initialSavedState);
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [recruitTargetClubId, setRecruitTargetClubId] = useState<string | null>(null);
   const [toast, setToast] = useState<ToastState | null>(() =>
-    loadGameState() ? { message: `Vereinsboss ${APP_VERSION} gestartet` } : null,
+    initialSavedState
+      ? {
+          id: 0,
+          message: `Vereinsboss ${APP_VERSION} gestartet`,
+          durationMs: 3600,
+        }
+      : null,
   );
-  const toastTimerRef = useRef<number | null>(null);
+  const toastIdRef = useRef(0);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -108,16 +131,18 @@ export default function App() {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
   }, []);
 
-  const showToast = useCallback((message: string, isError = false) => {
-    setToast({ message, isError });
-    if (toastTimerRef.current !== null) {
-      window.clearTimeout(toastTimerRef.current);
-    }
-    toastTimerRef.current = window.setTimeout(() => {
-      setToast(null);
-      toastTimerRef.current = null;
-    }, 3400);
-  }, []);
+  const showToast = useCallback(
+    (message: string, isError = false, durationMs = 3600) => {
+      toastIdRef.current += 1;
+      setToast({
+        id: toastIdRef.current,
+        message,
+        isError,
+        durationMs,
+      });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (gameState) {
@@ -126,17 +151,12 @@ export default function App() {
   }, [gameState]);
 
   useEffect(() => {
-    if (toast && toastTimerRef.current === null) {
-      toastTimerRef.current = window.setTimeout(() => {
-        setToast(null);
-        toastTimerRef.current = null;
-      }, 3400);
-    }
+    if (!toast) return;
+    const timer = window.setTimeout(() => {
+      setToast(null);
+    }, toast.durationMs);
     return () => {
-      if (toastTimerRef.current !== null) {
-        window.clearTimeout(toastTimerRef.current);
-        toastTimerRef.current = null;
-      }
+      window.clearTimeout(timer);
     };
   }, [toast]);
 
@@ -146,82 +166,99 @@ export default function App() {
       setGameState(next);
       setActiveTab('dashboard');
       const club = next.clubs[next.userClubId];
-      showToast(`Willkommen beim ${club.name}! Viel Erfolg in der Kreisliga.`);
+      const league = next.leagues[club.leagueId];
+      showToast(
+        `Willkommen beim ${club.name}! Viel Erfolg in der ${league?.name ?? 'Liga'}.`,
+      );
     },
     [showToast],
   );
 
   const handlePlayMatchday = useCallback(() => {
-    setGameState((prev) => {
-      if (!prev) return prev;
-      return advanceMatchday(prev);
-    });
-  }, []);
+    if (!gameState) return;
+    const next = advanceMatchday(gameState);
+    setGameState(next);
+    if (next.recentMoodEvents.length > 0) {
+      const ev = next.recentMoodEvents[0];
+      showToast(
+        `Spielertyp-Ereignis (${ev.personality}): ${ev.title} (${ev.effectSummary})`,
+        false,
+        5200,
+      );
+    }
+  }, [gameState, showToast]);
 
   const handlePlayMultiple = useCallback(
     (count: number) => {
-      setGameState((prev) => {
-        if (!prev) return prev;
-        return advanceMultipleMatchdays(prev, count);
-      });
-      showToast(`${count} Spieltage simuliert.`);
+      if (!gameState) return;
+      const next = advanceMultipleMatchdays(gameState, count);
+      setGameState(next);
+      if (next.recentMoodEvents.length === 1) {
+        const ev = next.recentMoodEvents[0];
+        showToast(
+          `${count} Spieltage · Spielertyp-Ereignis (${ev.personality}): ${ev.title} (${ev.effectSummary})`,
+          false,
+          5400,
+        );
+      } else if (next.recentMoodEvents.length > 1) {
+        const ev = next.recentMoodEvents[0];
+        showToast(
+          `${count} Spieltage · ${next.recentMoodEvents.length} Spielertyp-Ereignisse! Neuestes (${ev.personality}): ${ev.title} (${ev.effectSummary})`,
+          false,
+          5600,
+        );
+      } else {
+        showToast(`${count} Spieltage simuliert.`);
+      }
     },
-    [showToast],
+    [gameState, showToast],
   );
 
   const handleStartNextSeason = useCallback(() => {
-    setGameState((prev) => {
-      if (!prev) return prev;
-      const next = startNextSeason(prev);
-      showToast(`Saison ${next.season} gestartet!`);
-      return next;
-    });
-  }, [showToast]);
+    if (!gameState) return;
+    const next = startNextSeason(gameState);
+    setGameState(next);
+    showToast(`Saison ${next.season} gestartet!`);
+  }, [gameState, showToast]);
 
   const handleReleasePlayer = useCallback(
     (playerId: string) => {
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const club = prev.clubs[prev.userClubId];
-        const player = club.players.find((p) => p.id === playerId);
-        const next = releasePlayer(prev, playerId);
-        if (player) {
-          showToast(`${player.name} wurde freigestellt.`);
-        }
-        return next;
-      });
+      if (!gameState) return;
+      const club = gameState.clubs[gameState.userClubId];
+      const player = club.players.find((p) => p.id === playerId);
+      const next = releasePlayer(gameState, playerId);
+      setGameState(next);
+      if (player) {
+        showToast(`${player.name} wurde freigestellt.`);
+      }
     },
-    [showToast],
+    [gameState, showToast],
   );
 
   const handleSignTrialist = useCallback(
     (trialistId: string) => {
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const offer = prev.trialists.find((t) => t.id === trialistId);
-        const next = signTrialist(prev, trialistId);
-        if (offer) {
-          showToast(`${offer.player.name} wurde in den Kader aufgenommen!`);
-        }
-        return next;
-      });
+      if (!gameState) return;
+      const offer = gameState.trialists.find((t) => t.id === trialistId);
+      const next = signTrialist(gameState, trialistId);
+      setGameState(next);
+      if (offer) {
+        showToast(`${offer.player.name} wurde in den Kader aufgenommen!`);
+      }
     },
-    [showToast],
+    [gameState, showToast],
   );
 
   const handleDeclineTrialist = useCallback(
     (trialistId: string) => {
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const offer = prev.trialists.find((t) => t.id === trialistId);
-        const next = declineTrialist(prev, trialistId);
-        if (offer) {
-          showToast(`${offer.player.name} wurde abgesagt.`);
-        }
-        return next;
-      });
+      if (!gameState) return;
+      const offer = gameState.trialists.find((t) => t.id === trialistId);
+      const next = declineTrialist(gameState, trialistId);
+      setGameState(next);
+      if (offer) {
+        showToast(`${offer.player.name} wurde abgesagt.`);
+      }
     },
-    [showToast],
+    [gameState, showToast],
   );
 
   const handleTalkToPlayer = useCallback(
@@ -248,48 +285,150 @@ export default function App() {
 
   const handleUpgradeFacility = useCallback(
     (key: FacilityKey) => {
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const res = upgradeFacility(prev, key);
-        if (res.error) {
-          showToast(res.error, true);
-          return prev;
-        }
-        showToast('Sportplatz-Ausstattung erfolgreich ausgebaut!');
-        return res.state;
-      });
+      if (!gameState) return;
+      const res = upgradeFacility(gameState, key);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast('Sportplatz-Ausstattung erfolgreich ausgebaut!');
     },
-    [showToast],
+    [gameState, showToast],
   );
 
   const handleOrganizeEvent = useCallback(
     (eventType: 'stammtisch' | 'trainingslager' | 'vereinsfest') => {
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const res = organizeTeamEvent(prev, eventType);
-        if (res.error) {
-          showToast(res.error, true);
-          return prev;
-        }
-        showToast(res.message);
-        return res.state;
-      });
+      if (!gameState) return;
+      const res = organizeTeamEvent(gameState, eventType);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(res.message);
     },
-    [showToast],
+    [gameState, showToast],
+  );
+
+  // Youth Academy Handlers
+  const handlePromoteYouthPlayer = useCallback(
+    (youthPlayerId: string) => {
+      if (!gameState) return;
+      const res = promoteYouthPlayerToFirstTeam(gameState, youthPlayerId);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(
+        `${res.playerName ?? 'Jugendspieler'} wurde in die 1. Mannschaft hochgezogen!`,
+      );
+    },
+    [gameState, showToast],
+  );
+
+  const handleStartYouthScouting = useCallback(
+    (focus: YouthScoutFocus, targetGroup: YouthAgeGroup | 'ALL') => {
+      if (!gameState) return;
+      const res = startYouthScouting(gameState, focus, targetGroup);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(res.message ?? 'Jugendscouting erfolgreich gestartet!');
+    },
+    [gameState, showToast],
+  );
+
+  const handleSignYouthProspect = useCallback(
+    (prospectId: string) => {
+      if (!gameState) return;
+      const res = signYouthProspect(gameState, prospectId);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(
+        `${res.playerName ?? 'Jugendtalent'} wurde in die Jugendakademie aufgenommen!`,
+      );
+    },
+    [gameState, showToast],
+  );
+
+  const handleDismissYouthProspect = useCallback(
+    (prospectId: string) => {
+      if (!gameState) return;
+      const prospect = gameState.youthAcademy.scoutedProspects.find(
+        (p) => p.id === prospectId,
+      );
+      const next = dismissYouthProspect(gameState, prospectId);
+      setGameState(next);
+      showToast(
+        prospect
+          ? `${prospect.name} wurde abgelehnt.`
+          : 'Scout-Talent wurde abgelehnt.',
+      );
+    },
+    [gameState, showToast],
+  );
+
+  const handleOrganizeTrialDay = useCallback(() => {
+    if (!gameState) return;
+    const res = organizeTrialDay(gameState);
+    if (res.error) {
+      showToast(res.error, true);
+      return;
+    }
+    setGameState(res.state);
+    showToast(res.message ?? 'Sichtungstag erfolgreich durchgeführt!');
+  }, [gameState, showToast]);
+
+  const handleAcceptTrialDayPlayer = useCallback(
+    (candidateId: string) => {
+      if (!gameState) return;
+      const res = acceptTrialDayPlayer(gameState, candidateId);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(
+        `${res.playerName ?? 'Talent'} wurde vom Sichtungstag in die Akademie aufgenommen!`,
+      );
+    },
+    [gameState, showToast],
+  );
+
+  const handleDeclineTrialDayPlayer = useCallback(
+    (candidateId: string) => {
+      if (!gameState) return;
+      const candidate = gameState.youthAcademy.trialDayCandidates.find(
+        (c) => c.id === candidateId,
+      );
+      const next = declineTrialDayPlayer(gameState, candidateId);
+      setGameState(next);
+      showToast(
+        candidate
+          ? `${candidate.name} wurde abgesagt.`
+          : 'Sichtungstag-Kandidat wurde abgesagt.',
+      );
+    },
+    [gameState, showToast],
   );
 
   const handleImportDataPack = useCallback(
     (pack: DataPackExport) => {
-      setGameState((prev) => {
-        if (!prev) return prev;
-        const res = applyDataPack(prev, pack);
-        showToast(
-          `Datenpaket übernommen: ${res.appliedClubs} Vereine, ${res.appliedLeagues} Ligen aktualisiert.`,
-        );
-        return res.state;
-      });
+      if (!gameState) return;
+      const res = applyDataPack(gameState, pack);
+      setGameState(res.state);
+      showToast(
+        `Datenpaket übernommen: ${res.appliedClubs} Vereine, ${res.appliedLeagues} Ligen aktualisiert.`,
+      );
     },
-    [showToast],
+    [gameState, showToast],
   );
 
   const handleResetCareer = useCallback(() => {
@@ -317,6 +456,9 @@ export default function App() {
   const userClub = gameState.clubs[gameState.userClubId];
   const userLeague = gameState.leagues[userClub.leagueId];
   const trialistCount = gameState.trialists.length;
+  const youthBadgeCount =
+    (gameState.youthAcademy?.scoutedProspects.length ?? 0) +
+    (gameState.youthAcademy?.trialDayCandidates.length ?? 0);
 
   return (
     <>
@@ -368,6 +510,9 @@ export default function App() {
                   {item.id === 'recruiting' && trialistCount > 0 && (
                     <span className="sidebar__badge">{trialistCount}</span>
                   )}
+                  {item.id === 'youth' && youthBadgeCount > 0 && (
+                    <span className="sidebar__badge">{youthBadgeCount}</span>
+                  )}
                 </button>
               );
             })}
@@ -416,57 +561,71 @@ export default function App() {
             </div>
           </header>
 
-        {/* Main Content */}
-        <main className="main-content">
-          <div className="main-container">
-            {activeTab === 'dashboard' && (
-              <DashboardView
-                state={gameState}
-                onPlayMatchday={handlePlayMatchday}
-                onPlayMultiple={handlePlayMultiple}
-                onStartNextSeason={handleStartNextSeason}
-                onNavigate={setActiveTab}
-              />
-            )}
+          {/* Main Content */}
+          <main className="main-content">
+            <div className="main-container">
+              {activeTab === 'dashboard' && (
+                <DashboardView
+                  state={gameState}
+                  onPlayMatchday={handlePlayMatchday}
+                  onPlayMultiple={handlePlayMultiple}
+                  onStartNextSeason={handleStartNextSeason}
+                  onNavigate={setActiveTab}
+                  onJumpToRecruit={handleJumpToRecruit}
+                />
+              )}
 
-            {activeTab === 'leagues' && (
-              <LeaguesView
-                state={gameState}
-                onJumpToRecruit={handleJumpToRecruit}
-              />
-            )}
+              {activeTab === 'leagues' && (
+                <LeaguesView
+                  state={gameState}
+                  onJumpToRecruit={handleJumpToRecruit}
+                />
+              )}
 
-            {activeTab === 'squad' && (
-              <SquadView
-                state={gameState}
-                onReleasePlayer={handleReleasePlayer}
-              />
-            )}
+              {activeTab === 'squad' && (
+                <SquadView
+                  state={gameState}
+                  onReleasePlayer={handleReleasePlayer}
+                />
+              )}
 
-            {activeTab === 'recruiting' && (
-              <RecruitingView
-                key={recruitTargetClubId ?? 'default'}
-                state={gameState}
-                initialTargetClubId={recruitTargetClubId}
-                onSignTrialist={handleSignTrialist}
-                onDeclineTrialist={handleDeclineTrialist}
-                onTalkToPlayer={handleTalkToPlayer}
-              />
-            )}
+              {activeTab === 'youth' && (
+                <YouthAcademyView
+                  state={gameState}
+                  onPromoteYouthPlayer={handlePromoteYouthPlayer}
+                  onStartYouthScouting={handleStartYouthScouting}
+                  onSignYouthProspect={handleSignYouthProspect}
+                  onDismissYouthProspect={handleDismissYouthProspect}
+                  onOrganizeTrialDay={handleOrganizeTrialDay}
+                  onAcceptTrialDayPlayer={handleAcceptTrialDayPlayer}
+                  onDeclineTrialDayPlayer={handleDeclineTrialDayPlayer}
+                />
+              )}
 
-            {activeTab === 'club' && (
-              <ClubView
-                state={gameState}
-                onUpgradeFacility={handleUpgradeFacility}
-                onOrganizeEvent={handleOrganizeEvent}
-                onImportDataPack={handleImportDataPack}
-                onResetCareer={handleResetCareer}
-                onNotify={showToast}
-              />
-            )}
-          </div>
-        </main>
-      </div>
+              {activeTab === 'recruiting' && (
+                <RecruitingView
+                  key={recruitTargetClubId ?? 'default'}
+                  state={gameState}
+                  initialTargetClubId={recruitTargetClubId}
+                  onSignTrialist={handleSignTrialist}
+                  onDeclineTrialist={handleDeclineTrialist}
+                  onTalkToPlayer={handleTalkToPlayer}
+                />
+              )}
+
+              {activeTab === 'club' && (
+                <ClubView
+                  state={gameState}
+                  onUpgradeFacility={handleUpgradeFacility}
+                  onOrganizeEvent={handleOrganizeEvent}
+                  onImportDataPack={handleImportDataPack}
+                  onResetCareer={handleResetCareer}
+                  onNotify={showToast}
+                />
+              )}
+            </div>
+          </main>
+        </div>
       </div>
 
       {/* Mobile Bottom Navigation (top-level sibling for reliable fixed positioning) */}
@@ -481,10 +640,13 @@ export default function App() {
               className={`bottom-nav__btn ${isActive ? 'is-active' : ''}`}
               onClick={() => setActiveTab(item.id)}
             >
-              <Icon size={20} />
+              <Icon size={19} />
               <span>{item.label}</span>
               {item.id === 'recruiting' && trialistCount > 0 && (
                 <span className="bottom-nav__dot">{trialistCount}</span>
+              )}
+              {item.id === 'youth' && youthBadgeCount > 0 && (
+                <span className="bottom-nav__dot">{youthBadgeCount}</span>
               )}
             </button>
           );

@@ -19,6 +19,7 @@ import {
   GERMAN_LAST_NAMES,
   LEAGUE_BLUEPRINTS,
 } from './bavariaData.ts';
+import { createInitialYouthAcademy } from './youthAcademy.ts';
 
 let uidCounter = 1;
 
@@ -728,6 +729,8 @@ export function createInitialGameState(config: NewGameConfig): GameState {
     },
   ];
 
+  const youthAcademy = createInitialYouthAcademy(userClub, userLeague.tier);
+
   return {
     version: 1,
     season,
@@ -746,6 +749,9 @@ export function createInitialGameState(config: NewGameConfig): GameState {
     history: [],
     lastUserMatchReport: null,
     lastMoodEvent: null,
+    recentMoodEvents: [],
+    moodEventDryStreak: 0,
+    youthAcademy,
     seasonAttendanceTotal: 0,
     seasonHomeMatches: 0,
     seasonNetIncome: 0,

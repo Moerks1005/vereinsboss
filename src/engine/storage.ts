@@ -3,9 +3,15 @@ import type {
   DataPackExport,
   GameState,
   League,
+  MoodEvent,
   Player,
   TrialistOffer,
+  YouthAcademyState,
 } from './types';
+import {
+  createInitialYouthAcademy,
+  YOUTH_AGE_GROUPS,
+} from './youthAcademy';
 
 const SAVE_STORAGE_KEY = 'vereinsboss_save_v1';
 
@@ -20,6 +26,38 @@ function migratePlayer(player: Player): Player {
       typeof player.yellowCards === 'number' ? player.yellowCards : 0,
     redCards: typeof player.redCards === 'number' ? player.redCards : 0,
   };
+}
+
+function migrateMoodEvent(event: MoodEvent | null | undefined): MoodEvent | null {
+  if (!event || typeof event !== 'object') {
+    return null;
+  }
+  const sign = event.moodDelta >= 0 ? `+${event.moodDelta}` : `${event.moodDelta}`;
+  return {
+    ...event,
+    effectSummary:
+      typeof event.effectSummary === 'string' && event.effectSummary.trim().length > 0
+        ? event.effectSummary
+        : `Teamstimmung ${sign}`,
+  };
+}
+
+function isValidYouthAcademy(raw: unknown): raw is YouthAcademyState {
+  if (!raw || typeof raw !== 'object') return false;
+  const academy = raw as YouthAcademyState;
+  if (!academy.teams || typeof academy.teams !== 'object') return false;
+  for (const group of YOUTH_AGE_GROUPS) {
+    const team = academy.teams[group];
+    if (
+      !team ||
+      !Array.isArray(team.players) ||
+      !team.league ||
+      !Array.isArray(team.league.teams)
+    ) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function migrateGameState(rawState: GameState): GameState {
@@ -43,12 +81,65 @@ function migrateGameState(rawState: GameState): GameState {
       }))
     : [];
 
+  const migratedLastMoodEvent = migrateMoodEvent(rawState.lastMoodEvent);
+  const migratedRecentMoodEvents: MoodEvent[] = Array.isArray(rawState.recentMoodEvents)
+    ? rawState.recentMoodEvents
+        .map((ev) => migrateMoodEvent(ev))
+        .filter((ev): ev is MoodEvent => ev !== null)
+    : migratedLastMoodEvent
+      ? [migratedLastMoodEvent]
+      : [];
+
+  const userClub = migratedClubs[rawState.userClubId];
+  const userLeague = userClub ? rawState.leagues[userClub.leagueId] : undefined;
+  const userTier = userLeague?.tier ?? 8;
+
+  let migratedYouthAcademy: YouthAcademyState;
+  if (isValidYouthAcademy(rawState.youthAcademy)) {
+    migratedYouthAcademy = {
+      ...rawState.youthAcademy,
+      activeScouting: rawState.youthAcademy.activeScouting ?? null,
+      scoutedProspects: Array.isArray(rawState.youthAcademy.scoutedProspects)
+        ? rawState.youthAcademy.scoutedProspects
+        : [],
+      trialDayCandidates: Array.isArray(rawState.youthAcademy.trialDayCandidates)
+        ? rawState.youthAcademy.trialDayCandidates
+        : [],
+      trialDaysUsedThisSeason:
+        typeof rawState.youthAcademy.trialDaysUsedThisSeason === 'number'
+          ? rawState.youthAcademy.trialDaysUsedThisSeason
+          : 0,
+      lastTrialDayMatchday:
+        typeof rawState.youthAcademy.lastTrialDayMatchday === 'number'
+          ? rawState.youthAcademy.lastTrialDayMatchday
+          : null,
+      promotedCount:
+        typeof rawState.youthAcademy.promotedCount === 'number'
+          ? rawState.youthAcademy.promotedCount
+          : 0,
+      graduatedLastSeason: Array.isArray(rawState.youthAcademy.graduatedLastSeason)
+        ? rawState.youthAcademy.graduatedLastSeason
+        : [],
+    };
+  } else {
+    migratedYouthAcademy = createInitialYouthAcademy(
+      userClub ?? Object.values(migratedClubs)[0],
+      userTier,
+    );
+  }
+
   return {
     ...rawState,
     clubs: migratedClubs,
     trialists: migratedTrialists,
     lastUserMatchReport: rawState.lastUserMatchReport ?? null,
-    lastMoodEvent: rawState.lastMoodEvent ?? null,
+    lastMoodEvent: migratedLastMoodEvent,
+    recentMoodEvents: migratedRecentMoodEvents,
+    moodEventDryStreak:
+      typeof rawState.moodEventDryStreak === 'number'
+        ? rawState.moodEventDryStreak
+        : 0,
+    youthAcademy: migratedYouthAcademy,
     seasonAttendanceTotal:
       typeof rawState.seasonAttendanceTotal === 'number'
         ? rawState.seasonAttendanceTotal

@@ -414,7 +414,7 @@ button {
 
   .bottom-nav {
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     position: fixed;
     left: 0;
     right: 0;
@@ -423,7 +423,7 @@ button {
     z-index: 1000;
     background: var(--surface-bottom-nav);
     border-top: 1px solid var(--border-subtle);
-    padding: 6px 4px max(6px, env(safe-area-inset-bottom));
+    padding: 6px 2px max(6px, env(safe-area-inset-bottom));
     box-shadow: 0 -2px 12px rgba(15, 34, 26, 0.09);
   }
 
@@ -432,15 +432,25 @@ button {
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    gap: 3px;
+    gap: 2px;
     border: none;
     background: transparent;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 10px;
+    line-height: 1.15;
     font-weight: 500;
-    padding: 4px 2px;
+    padding: 4px 1px;
     border-radius: 8px;
     position: relative;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .bottom-nav__btn span:not(.bottom-nav__dot) {
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .bottom-nav__btn.is-active {
@@ -450,15 +460,15 @@ button {
 
   .bottom-nav__dot {
     position: absolute;
-    top: 1px;
-    right: calc(50% - 17px);
-    min-width: 16px;
-    height: 16px;
-    padding: 0 4px;
+    top: 0;
+    right: calc(50% - 16px);
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
     border-radius: var(--radius-pill);
     background: var(--accent-gold);
     color: #ffffff;
-    font-size: 10px;
+    font-size: 9.5px;
     font-weight: 700;
     display: flex;
     align-items: center;
@@ -2225,4 +2235,261 @@ button {
   color: var(--text-muted);
   width: 16px;
 }
+
+/* ===========================
+   DASHBOARD ENHANCEMENTS
+   =========================== */
+
+.hero-banner__right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.hero-banner__season {
+  text-align: right;
+}
+
+.hero-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 700;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+  white-space: nowrap;
+}
+
+.hero-quick-btn:hover {
+  background: rgba(255, 255, 255, 0.25);
+  border-color: rgba(255, 255, 255, 0.42);
+}
+
+.hero-quick-btn:active {
+  transform: translateY(1px);
+}
+
+.hero-quick-btn__rank {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, 0.24);
+  color: #ffffff;
+}
+
+@media (max-width: 680px) {
+  .hero-banner__right {
+    width: 100%;
+    justify-content: space-between;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+  }
+  .hero-banner__season {
+    text-align: left;
+  }
+}
+
+/* Clickable Team Buttons in Scoreboard & Match Preview */
+.match-preview__team--clickable {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: 12px;
+  padding: 10px 8px;
+  color: inherit;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease, box-shadow 0.14s ease;
+}
+
+.match-preview__team--clickable:hover {
+  background: var(--bg-surface);
+  border-color: var(--brand-accent-border);
+  box-shadow: var(--shadow-xs);
+}
+
+.match-preview__team--clickable:focus-visible {
+  outline: 2px solid var(--brand-accent);
+  outline-offset: 2px;
+}
+
+.match-preview__team--clickable:active {
+  transform: scale(0.98);
+}
+
+.match-preview__team-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--brand-accent);
+  margin-top: 1px;
+}
+
+@media (max-width: 480px) {
+  .match-preview,
+  .match-scoreboard {
+    padding: 12px 8px;
+    gap: 6px;
+  }
+
+  .match-preview__team--clickable {
+    padding: 8px 4px;
+  }
+
+  .match-preview__team-name {
+    font-size: 13.5px;
+    word-break: break-word;
+  }
+
+  .match-preview__team .pill {
+    font-size: 10.5px;
+    padding: 2px 7px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+    max-width: 100%;
+  }
+
+  .match-preview__team-hint {
+    font-size: 10.5px;
+  }
+
+  .match-preview__vs,
+  .match-scoreboard__score {
+    padding: 0 2px;
+  }
+
+  .match-scoreboard__digits {
+    font-size: 24px;
+  }
+}
+
+/* Personality / Mood Event Stack */
+.mood-events-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.mood-events-stack__header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-secondary);
+  padding: 0 2px;
+}
+
+.mood-event-card__badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.mood-event-card__effect {
+  font-size: 12px;
+  color: var(--text-secondary);
+  padding-top: 4px;
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.mood-event-card__effect strong {
+  color: var(--text-primary);
+}
+
+/* Compact Dashboard Mini-Standings */
+.mini-standings__header {
+  padding: 16px 18px 12px;
+  margin-bottom: 0;
+}
+
+.mini-standings__table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.mini-standings__table th:nth-child(1),
+.mini-standings__table td:nth-child(1) {
+  width: 34px;
+  padding-left: 12px;
+  padding-right: 6px;
+}
+
+.mini-standings__table th:nth-child(3),
+.mini-standings__table td:nth-child(3) {
+  width: 40px;
+  padding-left: 4px;
+  padding-right: 6px;
+}
+
+.mini-standings__table th:nth-child(4),
+.mini-standings__table td:nth-child(4) {
+  width: 46px;
+  padding-left: 4px;
+  padding-right: 6px;
+}
+
+.mini-standings__table th:nth-child(5),
+.mini-standings__table td:nth-child(5) {
+  width: 48px;
+  padding-left: 4px;
+  padding-right: 14px;
+}
+
+.mini-standings__club-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  color: inherit;
+}
+
+.mini-standings__club-name {
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mini-standings__gap td {
+  text-align: center;
+  padding: 4px 10px;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  color: var(--text-muted);
+  background: var(--surface-table-head);
+}
+
+@media (max-width: 480px) {
+  .mini-standings__header {
+    padding: 14px 14px 10px;
+  }
+  .mini-standings__table {
+    font-size: 13px;
+  }
+  .mini-standings__table td,
+  .mini-standings__table th {
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+}
+
 
