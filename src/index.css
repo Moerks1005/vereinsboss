@@ -354,7 +354,8 @@ button {
     gap: 8px;
     position: sticky;
     top: 0;
-    z-index: 25;
+    z-index: 40;
+    flex-shrink: 0;
     background: var(--surface-topbar);
     color: #ffffff;
     padding: 8px 12px;
@@ -366,14 +367,22 @@ button {
   .mobile-topbar__club {
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 9px;
+    flex: 1;
     min-width: 0;
+  }
+
+  .mobile-topbar__info {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
   }
 
   .mobile-topbar__name {
     font-family: var(--font-display);
     font-weight: 700;
     font-size: 15px;
+    line-height: 1.2;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -381,7 +390,12 @@ button {
 
   .mobile-topbar__sub {
     font-size: 11px;
+    line-height: 1.25;
     color: rgba(255, 255, 255, 0.74);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    min-width: 0;
   }
 
   .mobile-topbar__right {
@@ -405,11 +419,12 @@ button {
 
   .main-content {
     margin-left: 0;
-    padding: 10px 10px calc(76px + env(safe-area-inset-bottom));
+    margin-top: 0;
+    padding: 12px 12px calc(76px + env(safe-area-inset-bottom));
   }
 
   .main-container {
-    gap: 8px;
+    gap: 12px;
   }
 
   .bottom-nav {

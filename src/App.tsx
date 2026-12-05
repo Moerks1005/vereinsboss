@@ -549,7 +549,7 @@ export default function App() {
           <header className="mobile-topbar">
             <div className="mobile-topbar__club">
               <ClubCrestFromClub club={userClub} size="sm" />
-              <div style={{ minWidth: 0 }}>
+              <div className="mobile-topbar__info">
                 <div className="mobile-topbar__name">{userClub.name}</div>
                 <div className="mobile-topbar__sub">
                   {userLeague.name} · {weekInfo.seasonLabel}

@@ -393,18 +393,31 @@ export function DashboardView({
             <span className="hero-mobile-dot" aria-hidden="true">·</span>
             {userLeague.isAmateur ? 'Amateur' : 'Profi'}
           </span>
-          <span
-            className={`pill hero-mobile-transfer ${
-              transferStatus.isOpen
-                ? 'hero-transfer-pill--open'
-                : 'hero-transfer-pill--closed'
-            }`}
-          >
-            <ArrowLeftRight size={10} />
-            {transferStatus.isOpen
-              ? `${transferStatus.windowId === 'summer' ? 'WP I' : 'WP II'} offen · ${transferStatus.weeksRemaining} Wo.`
-              : `Fenster zu · ${transferStatus.weeksUntilNext} Wo.`}
-          </span>
+          <div className="hero-banner__mobile-right">
+            <span
+              className={`pill hero-mobile-transfer ${
+                transferStatus.isOpen
+                  ? 'hero-transfer-pill--open'
+                  : 'hero-transfer-pill--closed'
+              }`}
+            >
+              <ArrowLeftRight size={10} />
+              {transferStatus.isOpen
+                ? `${transferStatus.windowId === 'summer' ? 'WP I' : 'WP II'} offen · ${transferStatus.weeksRemaining} Wo.`
+                : `Fenster zu · ${transferStatus.weeksUntilNext} Wo.`}
+            </span>
+            {state.lastWeekSummaries.length > 0 && (
+              <button
+                type="button"
+                className="hero-mobile-report-btn"
+                onClick={onOpenWeeklyReport}
+                title="Letzten Wochenbericht öffnen"
+              >
+                <FileText size={11} />
+                <span>Bericht</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Tight 4-Stat Single Row (4 columns on both desktop and mobile) */}
