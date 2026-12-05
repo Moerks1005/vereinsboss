@@ -4,11 +4,13 @@ import type {
   FacilityKey,
   GameState,
   NewsItem,
+  PendingTransfer,
   Player,
   PlayerPersonality,
   RecruitFactor,
   RecruitTalkResult,
 } from './types';
+import { getTransferWindowStatus } from './calendar';
 
 export const PERSONALITY_META: Record<
   PlayerPersonality,
@@ -110,8 +112,43 @@ const FACILITY_KEYS: FacilityKey[] = [
 
 const MAX_FACILITY_LEVEL = 10;
 const MIN_SQUAD_SIZE = 13;
-const TALK_COOLDOWN_MATCHDAYS = 4;
-const TEAM_EVENT_COOLDOWN_MATCHDAYS = 4;
+export const TALK_COOLDOWN_WEEKS = 4;
+export const TEAM_EVENT_COOLDOWN_WEEKS = 4;
+
+function usesWeeklyTime(state: GameState): boolean {
+  return typeof state.currentWeek === 'number' && state.currentWeek > 0;
+}
+
+function getCurrentTimeUnit(state: GameState): number {
+  return usesWeeklyTime(state) ? state.currentWeek : state.matchday;
+}
+
+export function getTalkCooldownRemaining(
+  state: GameState,
+  playerId: string,
+): number {
+  const lastTalk = state.talkedPlayerIds[playerId];
+  if (typeof lastTalk !== 'number') {
+    return 0;
+  }
+  const now = getCurrentTimeUnit(state);
+  if (now >= lastTalk && now - lastTalk < TALK_COOLDOWN_WEEKS) {
+    return TALK_COOLDOWN_WEEKS - (now - lastTalk);
+  }
+  return 0;
+}
+
+export function getTeamEventCooldownRemaining(state: GameState): number {
+  const lastEvent = state.lastTeamEventMatchday;
+  if (typeof lastEvent !== 'number') {
+    return 0;
+  }
+  const now = getCurrentTimeUnit(state);
+  if (now >= lastEvent && now - lastEvent < TEAM_EVENT_COOLDOWN_WEEKS) {
+    return TEAM_EVENT_COOLDOWN_WEEKS - (now - lastEvent);
+  }
+  return 0;
+}
 
 type TeamEventType = 'stammtisch' | 'trainingslager' | 'vereinsfest';
 
@@ -316,18 +353,19 @@ export function organizeTeamEvent(
     };
   }
 
-  if (
-    state.lastTeamEventMatchday !== undefined &&
-    state.matchday >= state.lastTeamEventMatchday &&
-    state.matchday - state.lastTeamEventMatchday < TEAM_EVENT_COOLDOWN_MATCHDAYS
-  ) {
-    const remaining =
-      TEAM_EVENT_COOLDOWN_MATCHDAYS -
-      (state.matchday - state.lastTeamEventMatchday);
+  const remainingCooldown = getTeamEventCooldownRemaining(state);
+  if (remainingCooldown > 0) {
+    const unitLabel = usesWeeklyTime(state)
+      ? remainingCooldown === 1
+        ? 'Woche'
+        : 'Wochen'
+      : remainingCooldown === 1
+        ? 'Spieltag'
+        : 'Spieltage';
     return {
       state,
       message: '',
-      error: `Das letzte Team-Event ist noch zu frisch (noch ${remaining} ${remaining === 1 ? 'Spieltag' : 'Spieltage'} Pause).`,
+      error: `Das letzte Team-Event ist noch zu frisch (noch ${remainingCooldown} ${unitLabel} Pause).`,
     };
   }
 
@@ -370,12 +408,13 @@ export function organizeTeamEvent(
         [userClub.id]: updatedClub,
       },
       news: [newsItem, ...state.news],
-      lastTeamEventMatchday: state.matchday,
+      lastTeamEventMatchday: getCurrentTimeUnit(state),
     },
     message: config.message,
   };
 }
 
+// Vereinslose / Probetraining-Spieler dürfen nach BFV/DFB-Regeln jederzeit verpflichtet werden (unabhängig von Wechselfenstern).
 export function signTrialist(state: GameState, trialistId: string): GameState {
   const userClub = state.clubs[state.userClubId];
   if (!userClub) {
@@ -721,6 +760,71 @@ function buildRejectionDialogue(
   return `Danke für das faire Gespräch, aber ich habe mich entschieden, erstmal bei ${targetClub.name} zu bleiben.`;
 }
 
+function buildPreContractAcceptanceDialogue(
+  userClub: Club,
+  targetClub: Club,
+  deltas: InternalRecruitEvaluation['deltas'],
+  targetWindow: 'summer' | 'winter',
+): string {
+  const joinPhrase =
+    targetWindow === 'winter'
+      ? 'zum 1. Januar (Start der Wechselperiode II)'
+      : 'zum 1. Juli (Start der Wechselperiode I)';
+
+  const entries: { key: keyof typeof deltas; value: number }[] = [
+    { key: 'playingTime', value: deltas.playingTime },
+    { key: 'league', value: deltas.league },
+    { key: 'facilities', value: deltas.facilities },
+    { key: 'mood', value: deltas.mood },
+    { key: 'loyalty', value: deltas.loyalty },
+  ];
+  entries.sort((a, b) => b.value - a.value);
+  const top = entries[0];
+
+  if (top.value > 0) {
+    switch (top.key) {
+      case 'playingTime':
+        return `Ganz ehrlich: Bei ${targetClub.shortName} sitze ich zu oft draußen. Da das Wechselfenster gerade zu ist, machen wir den Vorvertrag fix – ${joinPhrase} bin ich bei euch!`;
+      case 'league':
+        return `Die Chance, eine Liga höher bei ${userClub.name} zu spielen, lasse ich mir nicht entgehen. Ich unterschreibe den Vorvertrag und wechsle ${joinPhrase} zu euch!`;
+      case 'facilities':
+        return `Eure Anlage hat mich echt beeindruckt – gepflegter Platz, vernünftige Kabinen. Ich gebe euch meine feste Zusage per Vorvertrag und komme ${joinPhrase} zu ${userClub.name}!`;
+      case 'mood':
+        return `Man hört im ganzen Kreis, was bei ${userClub.name} für eine geile Truppe zusammenwächst. Der Vorvertrag steht – ${joinPhrase} schnüre ich die Schuhe für euch!`;
+      case 'loyalty':
+        return `Ich brauche einfach mal einen Tapetenwechsel und frischen Wind. Lass uns den Vorvertrag festmachen – ${joinPhrase} stehe ich bei euch auf dem Platz!`;
+    }
+  }
+
+  return `Das Gespräch hat mich überzeugt! Da die Wechselperiode aktuell geschlossen ist, halten wir den Vorvertrag fest – ${joinPhrase} schließe ich mich ${userClub.name} an!`;
+}
+
+export function cancelPendingTransfer(
+  state: GameState,
+  transferId: string,
+): GameState {
+  const pendingList = state.pendingTransfers ?? [];
+  const target = pendingList.find(
+    (entry) => entry.id === transferId || entry.playerId === transferId,
+  );
+  if (!target) {
+    return state;
+  }
+
+  const newsItem = createNewsItem(
+    state,
+    'recruiting',
+    `Vorvertrag aufgelöst: ${target.playerName}`,
+    `Der vereinbarte Vorvertrag mit ${target.playerName} (${target.fromClubName}) wurde einvernehmlich aufgelöst.`,
+  );
+
+  return {
+    ...state,
+    pendingTransfers: pendingList.filter((entry) => entry.id !== target.id),
+    news: [newsItem, ...state.news],
+  };
+}
+
 export function talkToPlayer(
   state: GameState,
   targetClubId: string,
@@ -744,14 +848,36 @@ export function talkToPlayer(
     };
   }
 
-  const lastTalkMatchday = state.talkedPlayerIds[playerId];
-  if (
-    lastTalkMatchday !== undefined &&
-    state.matchday >= lastTalkMatchday &&
-    state.matchday - lastTalkMatchday < TALK_COOLDOWN_MATCHDAYS
-  ) {
-    const remaining =
-      TALK_COOLDOWN_MATCHDAYS - (state.matchday - lastTalkMatchday);
+  const pendingList = state.pendingTransfers ?? [];
+  const existingPending = pendingList.find((pt) => pt.playerId === playerId);
+  if (existingPending) {
+    const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId);
+    const windowLabel =
+      existingPending.targetWindow === 'winter'
+        ? 'Wechselperiode II (Winter, ab 1. Januar)'
+        : 'Wechselperiode I (Sommer, ab 1. Juli)';
+    return {
+      state,
+      result: {
+        accepted: false,
+        chancePercent: evaluation.chancePercent,
+        playerName: player.name,
+        fromClubName: targetClub.name,
+        dialogue: `Unser Vorvertrag steht doch bereits! Ich wechsle zur ${windowLabel} fest zu ${userClub.name}.`,
+        factors: evaluation.factors,
+      },
+    };
+  }
+
+  const remainingCooldown = getTalkCooldownRemaining(state, playerId);
+  if (remainingCooldown > 0) {
+    const unitLabel = usesWeeklyTime(state)
+      ? remainingCooldown === 1
+        ? 'Woche'
+        : 'Wochen'
+      : remainingCooldown === 1
+        ? 'Spieltag'
+        : 'Spieltage';
     const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId);
     return {
       state,
@@ -760,7 +886,7 @@ export function talkToPlayer(
         chancePercent: evaluation.chancePercent,
         playerName: player.name,
         fromClubName: targetClub.name,
-        dialogue: `Wir haben doch erst kürzlich miteinander gesprochen. Lass mir noch ${remaining} ${remaining === 1 ? 'Spieltag' : 'Spieltage'} Bedenkzeit.`,
+        dialogue: `Wir haben doch erst kürzlich miteinander gesprochen. Lass mir noch ${remainingCooldown} ${unitLabel} Bedenkzeit.`,
         factors: evaluation.factors,
       },
     };
@@ -768,50 +894,106 @@ export function talkToPlayer(
 
   const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId);
   const accepted = Math.random() * 100 < evaluation.chancePercent;
+  const currentTime = getCurrentTimeUnit(state);
   const updatedTalkedPlayerIds: Record<string, number> = {
     ...state.talkedPlayerIds,
-    [playerId]: state.matchday,
+    [playerId]: currentTime,
   };
 
   if (accepted) {
-    const movedPlayer: Player = {
-      ...player,
-      joinedSeason: state.season,
-      isTrialist: false,
+    const currentWeek = usesWeeklyTime(state) ? state.currentWeek : 1;
+    const windowStatus = getTransferWindowStatus(currentWeek);
+
+    if (windowStatus.isOpen) {
+      const movedPlayer: Player = {
+        ...player,
+        joinedSeason: state.season,
+        isTrialist: false,
+      };
+
+      const updatedTargetClub: Club = {
+        ...targetClub,
+        players: targetClub.players.filter((p) => p.id !== playerId),
+      };
+
+      const updatedUserClub: Club = {
+        ...userClub,
+        teamMood: clamp(userClub.teamMood + 1, 0, 100),
+        players: [...userClub.players, movedPlayer],
+      };
+
+      const dialogue = buildAcceptanceDialogue(
+        userClub,
+        targetClub,
+        evaluation.deltas,
+      );
+
+      const newsItem = createNewsItem(
+        state,
+        'recruiting',
+        `Ablösefreier Wechsel: ${player.name} kommt!`,
+        `${userClub.name} hat ${player.name} (${player.position}, ${player.age} Jahre) von ${targetClub.name} überzeugt. Der Neuzugang verstärkt ab sofort den Kader (+1 Teamstimmung).`,
+      );
+
+      return {
+        state: {
+          ...state,
+          clubs: {
+            ...state.clubs,
+            [targetClub.id]: updatedTargetClub,
+            [userClub.id]: updatedUserClub,
+          },
+          talkedPlayerIds: updatedTalkedPlayerIds,
+          news: [newsItem, ...state.news],
+        },
+        result: {
+          accepted: true,
+          chancePercent: evaluation.chancePercent,
+          playerName: player.name,
+          fromClubName: targetClub.name,
+          dialogue,
+          factors: evaluation.factors,
+        },
+      };
+    }
+
+    // Transfer window is CLOSED -> create a Vorvertrag (PendingTransfer) for the next window
+    const targetWindow = windowStatus.nextWindowId;
+    const pendingTransfer: PendingTransfer = {
+      id: `pt_${state.season}_${currentWeek}_${player.id}_${Date.now()}`,
+      playerId: player.id,
+      playerName: player.name,
+      position: player.position,
+      rating: player.rating,
+      age: player.age,
+      fromClubId: targetClub.id,
+      fromClubName: targetClub.name,
+      targetWindow,
+      agreedWeek: currentWeek,
     };
 
-    const updatedTargetClub: Club = {
-      ...targetClub,
-      players: targetClub.players.filter((p) => p.id !== playerId),
-    };
-
-    const updatedUserClub: Club = {
-      ...userClub,
-      teamMood: clamp(userClub.teamMood + 1, 0, 100),
-      players: [...userClub.players, movedPlayer],
-    };
-
-    const dialogue = buildAcceptanceDialogue(
+    const dialogue = buildPreContractAcceptanceDialogue(
       userClub,
       targetClub,
       evaluation.deltas,
+      targetWindow,
     );
+
+    const windowSeasonLabel = targetWindow === 'winter' ? 'Winter' : 'Sommer';
+    const windowDateLabel =
+      targetWindow === 'winter' ? 'ab 1. Januar' : 'ab 1. Juli';
 
     const newsItem = createNewsItem(
       state,
       'recruiting',
-      `Ablösefreier Wechsel: ${player.name} kommt!`,
-      `${userClub.name} hat ${player.name} (${player.position}, ${player.age} Jahre) von ${targetClub.name} überzeugt. Der Neuzugang verstärkt ab sofort den Kader (+1 Teamstimmung).`,
+      `Vorvertrag fix: ${player.name} kommt im ${windowSeasonLabel}!`,
+      `${userClub.name} hat sich mit ${player.name} (${player.position}, ${player.age} Jahre) von ${targetClub.name} auf einen ablösefreien Wechsel geeinigt. Da das Wechselfenster aktuell geschlossen ist, stößt er zum Start der ${windowStatus.nextWindowName} (${windowDateLabel}) zum Kader.`,
     );
 
     return {
       state: {
         ...state,
-        clubs: {
-          ...state.clubs,
-          [targetClub.id]: updatedTargetClub,
-          [userClub.id]: updatedUserClub,
-        },
+        pendingTransfers: [...pendingList, pendingTransfer],
         talkedPlayerIds: updatedTalkedPlayerIds,
         news: [newsItem, ...state.news],
       },

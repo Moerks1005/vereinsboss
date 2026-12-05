@@ -98,13 +98,127 @@ const TIER_SENIOR_BASE: Record<number, [number, number]> = {
   8: [16, 30],
 };
 
+export type YouthTalentTier = 'starter_ready' | 'high_potential' | 'depth';
+
 const AGE_GROUP_RATING_OFFSET: Record<YouthAgeGroup, [number, number]> = {
-  U15: [-18, -11],
-  U16: [-14, -8],
-  U17: [-10, -5],
-  U18: [-7, -2],
-  U19: [-4, 0],
+  U15: [-14, -10],
+  U16: [-11, -7],
+  U17: [-8, -4],
+  U18: [-4, -2],
+  U19: [0, 0],
 };
+
+function getTierStarterAverage(tier: number): number {
+  const clampedTier = clamp(tier, 1, 8);
+  const [minSenior, maxSenior] = TIER_SENIOR_BASE[clampedTier] ?? [16, 30];
+  // Senior squads are triangularly distributed around seniorMid;
+  // first-team starting XI averages roughly seniorMid + 1.
+  return Math.round((minSenior + maxSenior) / 2) + 1;
+}
+
+/**
+ * Returns true when a youth player has outgrown their youth team/league level
+ * (already near first-team starter quality for the club's tier, or clearly
+ * dominating their U17+ youth squad) and therefore develops only very slowly
+ * until promoted to the first team.
+ */
+export function isYouthPlayerOutgrowingLeague(
+  player: YouthPlayer,
+  tier: number,
+  ageGroupAvgRating?: number,
+): boolean {
+  const starterAvg = getTierStarterAverage(tier);
+  if (player.rating >= starterAvg - 3) {
+    return true;
+  }
+  if (
+    ageGroupAvgRating !== undefined &&
+    player.age >= 16 &&
+    player.rating >= ageGroupAvgRating + 6 &&
+    player.rating >= starterAvg - 6
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function rollYouthTalentTier(
+  tier: number,
+  youthPitch: number,
+  highPotentialBonus = 0,
+): YouthTalentTier {
+  const clampedTier = clamp(tier, 1, 8);
+  const pitchNorm = clamp(youthPitch, 1, 10);
+  // Modest youthPitch nudge (-0.03 at pitch 1 .. +0.03 at pitch 10)
+  const pitchShift = (pitchNorm - 5.5) * 0.0067;
+
+  // Amateur/lower leagues (tiers 5-8): ~2-3 of 9-10 (~22-28%)
+  // Higher leagues (tiers 1-4): ~1-2 of 9-10 (~13-19%)
+  const starterChance =
+    clampedTier >= 5
+      ? clamp(0.25 + pitchShift, 0.21, 0.29)
+      : clamp(0.16 + pitchShift, 0.12, 0.20);
+
+  const r = Math.random();
+  if (r < starterChance) {
+    return 'starter_ready';
+  }
+
+  // Remaining players: ~30% high_potential, ~70% bench/depth
+  const highPotShareOfRemaining = clamp(
+    0.30 + pitchShift * 0.8 + highPotentialBonus,
+    0.25,
+    0.38,
+  );
+  const remRoll = (r - starterChance) / Math.max(0.001, 1 - starterChance);
+  return remRoll < highPotShareOfRemaining ? 'high_potential' : 'depth';
+}
+
+function buildCohortTalentTiers(
+  count: number,
+  tier: number,
+  youthPitch: number,
+): YouthTalentTier[] {
+  if (count <= 0) return [];
+  const clampedTier = clamp(tier, 1, 8);
+  const pitchNorm = clamp(youthPitch, 1, 10);
+  // Modest youthPitch chance to hit the upper bound of starter_ready count
+  const upperChance = clamp(0.25 + (pitchNorm - 1) * 0.055, 0.25, 0.75);
+
+  let starterCount: number;
+  if (clampedTier >= 5) {
+    // Amateur/lower leagues (tiers 5-8): 2-3 per ~9-10 cohort
+    starterCount = Math.random() < upperChance ? 3 : 2;
+  } else {
+    // Higher leagues (tiers 1-4): 1-2 per ~9-10 cohort
+    starterCount = Math.random() < upperChance ? 2 : 1;
+  }
+  starterCount = Math.min(starterCount, count);
+
+  const remaining = count - starterCount;
+  // ~30% of remaining players are high_potential, ~70% are bench/depth
+  const highPotShare = clamp(0.28 + (pitchNorm - 1) * 0.006, 0.28, 0.34);
+  const expectedHighPot = remaining * highPotShare;
+  const floorHp = Math.floor(expectedHighPot);
+  const highPotCount = Math.min(
+    remaining,
+    floorHp + (Math.random() < expectedHighPot - floorHp ? 1 : 0),
+  );
+  const depthCount = Math.max(0, remaining - highPotCount);
+
+  const tiers: YouthTalentTier[] = [
+    ...Array<YouthTalentTier>(starterCount).fill('starter_ready'),
+    ...Array<YouthTalentTier>(highPotCount).fill('high_potential'),
+    ...Array<YouthTalentTier>(depthCount).fill('depth'),
+  ];
+
+  // Shuffle so talent tiers are distributed randomly across positions
+  for (let i = tiers.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [tiers[i], tiers[j]] = [tiers[j], tiers[i]];
+  }
+  return tiers;
+}
 
 function getInitialAgeForGroup(ageGroup: YouthAgeGroup): number {
   switch (ageGroup) {
@@ -246,26 +360,75 @@ export function generateYouthPlayer(
   origin: YouthPlayerOrigin,
   position?: Position,
   qualityBonus = 0,
+  forcedTalentTier?: YouthTalentTier,
 ): YouthPlayer {
   const clampedTier = clamp(tier, 1, 8);
-  const [minSenior, maxSenior] = TIER_SENIOR_BASE[clampedTier] ?? [16, 30];
+  const starterAvg = getTierStarterAverage(clampedTier);
   const [minOff, maxOff] = AGE_GROUP_RATING_OFFSET[ageGroup];
-  const seniorMid = Math.round((minSenior + maxSenior) / 2);
-
-  const pitchMod = Math.round((youthPitch - 3) * 0.8);
-  const rawRating =
-    seniorMid + randInt(minOff, maxOff) + randInt(-2, 2) + pitchMod + qualityBonus;
-  const rating = clamp(rawRating, 8, 82);
-
-  // Younger players have more growth room; youthPitch improves ceiling
+  const ageOffset = randInt(minOff, maxOff);
   const ageIdx = YOUTH_AGE_GROUPS.indexOf(ageGroup); // 0 (U15) .. 4 (U19)
-  const baseGrowth = randInt(10, 22) + (4 - ageIdx) * 3 + Math.round(youthPitch * 0.9);
-  const wonderkidBonus = Math.random() < 0.08 + youthPitch * 0.01 ? randInt(6, 13) : 0;
-  const truePotential = clamp(
-    rating + baseGrowth + wonderkidBonus + qualityBonus,
-    rating + 4,
-    96,
-  );
+
+  const pitchNorm = clamp(youthPitch, 1, 10);
+  // Modest youthPitch bonus: 0 for pitch 1-3, +1 for pitch 4-7, +2 for pitch 8-10
+  const pitchMod = pitchNorm >= 8 ? 2 : pitchNorm >= 4 ? 1 : 0;
+  // Cap external qualityBonus so scouting/trial bonuses stay modest and never break tier caps
+  const cappedQuality = clamp(qualityBonus, -2, 2);
+  const talentTier =
+    forcedTalentTier ?? rollYouthTalentTier(clampedTier, pitchNorm);
+
+  let rating: number;
+  let truePotential: number;
+
+  if (talentTier === 'starter_ready') {
+    // Ready for the first-team starting XI by U19 / debut age
+    const smallBoost = Math.min(1, Math.floor((pitchMod + Math.max(0, cappedQuality)) / 2));
+    const u19Rating = starterAvg + randInt(-1, 2) + smallBoost;
+    rating = clamp(u19Rating + ageOffset, 8, Math.min(89, starterAvg + 3));
+
+    const potentialCeil = Math.min(94, starterAvg + 6);
+    const rawPotential =
+      starterAvg +
+      randInt(1, 4) +
+      Math.min(2, pitchMod + Math.max(0, cappedQuality));
+    truePotential = clamp(
+      rawPotential,
+      Math.min(potentialCeil, Math.max(rating + 2, starterAvg + 1)),
+      potentialCeil,
+    );
+  } else if (talentTier === 'high_potential') {
+    // Current rating noticeably below first-team starter level,
+    // but high enough ceiling to become a very good or even the best player of the first team
+    const u19Rating =
+      starterAvg - randInt(5, 9) + Math.min(1, Math.floor(pitchMod / 2));
+    rating = clamp(u19Rating + ageOffset, 8, Math.max(8, starterAvg - 4));
+
+    const starRoll =
+      Math.random() < 0.22 + pitchNorm * 0.015 ? randInt(2, 4) : 0;
+    const rawPotential =
+      starterAvg +
+      randInt(2, 6) +
+      starRoll +
+      Math.min(1, Math.floor((pitchMod + Math.max(0, cappedQuality)) / 2));
+    const potentialCeil = Math.min(96, starterAvg + 10);
+    truePotential = clamp(
+      rawPotential,
+      Math.min(potentialCeil, Math.max(rating + 5, starterAvg + 2)),
+      potentialCeil,
+    );
+  } else {
+    // Bench / depth tier: both current rating and potential stay clearly below starter average
+    const maxDepthPotential = Math.max(11, starterAvg - 2);
+    const minDepthPotential = Math.max(10, starterAvg - 8);
+    const rawPotential =
+      starterAvg - randInt(3, 8) + (pitchMod >= 2 ? 1 : 0);
+    truePotential = clamp(rawPotential, minDepthPotential, maxDepthPotential);
+
+    const u19Rating = Math.min(
+      truePotential - randInt(1, 3),
+      starterAvg - randInt(6, 12),
+    );
+    rating = clamp(u19Rating + ageOffset, 8, Math.max(8, truePotential - 1));
+  }
 
   const uncertainty = ageIdx <= 1 ? randInt(5, 8) : ageIdx <= 3 ? randInt(3, 6) : randInt(2, 4);
   const potentialMin = clamp(
@@ -390,8 +553,18 @@ function generateInitialYouthSquad(
     'STU',
     'STU',
   ];
-  return template.map((pos) =>
-    generateYouthPlayer(ageGroup, tier, youthPitch, 1, 'akademie', pos, 0),
+  const cohortTiers = buildCohortTalentTiers(template.length, tier, youthPitch);
+  return template.map((pos, idx) =>
+    generateYouthPlayer(
+      ageGroup,
+      tier,
+      youthPitch,
+      1,
+      'akademie',
+      pos,
+      0,
+      cohortTiers[idx],
+    ),
   );
 }
 
@@ -804,19 +977,28 @@ export function organizeTrialDay(
 
   const count = randInt(4, 6);
   const eligibleGroups: YouthAgeGroup[] = ['U15', 'U16', 'U17', 'U18'];
-  const repBonus =
-    userClub.reputation >= 60 ? 2 : userClub.reputation >= 30 ? 1 : 0;
-  const pitchBonus =
-    userClub.facilities.youthPitch >= 7
-      ? 2
-      : userClub.facilities.youthPitch >= 4
-        ? 1
-        : 0;
+  const highPotEdge =
+    userClub.reputation >= 60 ? 0.03 : userClub.reputation >= 30 ? 0.015 : 0;
+  const maxQualityBonus =
+    userClub.reputation >= 60 || userClub.facilities.youthPitch >= 7 ? 1 : 0;
 
   const candidates: YouthPlayer[] = [];
+  let starterReadyInBatch = 0;
   for (let i = 0; i < count; i++) {
     const group = pickRandom(eligibleGroups);
-    const qualityBonus = randInt(0, repBonus + pitchBonus);
+    let talentTier = rollYouthTalentTier(
+      userLeague.tier,
+      userClub.facilities.youthPitch,
+      highPotEdge,
+    );
+    if (talentTier === 'starter_ready') {
+      if (starterReadyInBatch >= 1) {
+        talentTier = Math.random() < 0.3 ? 'high_potential' : 'depth';
+      } else {
+        starterReadyInBatch += 1;
+      }
+    }
+    const qualityBonus = randInt(0, maxQualityBonus);
     candidates.push(
       generateYouthPlayer(
         group,
@@ -826,6 +1008,7 @@ export function organizeTrialDay(
         'sichtungstag',
         undefined,
         qualityBonus,
+        talentTier,
       ),
     );
   }
@@ -904,6 +1087,7 @@ function simulateYouthLeagueRound(
   team: YouthTeam,
   matchday: number,
   youthPitch: number,
+  tier: number,
 ): void {
   const league = team.league;
   const rows = league.teams;
@@ -997,12 +1181,16 @@ function simulateYouthLeagueRound(
   sortYouthStandings(rows);
 
   // In-season player development based on youthPitch, appearances, and potential headroom
-  const devBaseChance = 0.05 + youthPitch * 0.014;
+  const teamAvgRating = getYouthTeamAverageRating(team);
+  const devBaseChance = 0.025 + youthPitch * 0.006;
   for (const p of team.players) {
     if (p.rating >= p.truePotential) continue;
-    const playFactor = p.appearances > 0 ? 1.15 : 0.45;
-    const headroomFactor = p.truePotential - p.rating >= 10 ? 1.2 : 0.85;
-    if (Math.random() < devBaseChance * playFactor * headroomFactor) {
+    const playFactor = p.appearances > 0 ? 1.1 : 0.4;
+    const headroomFactor = p.truePotential - p.rating >= 10 ? 1.15 : 0.8;
+    const challengeFactor = isYouthPlayerOutgrowingLeague(p, tier, teamAvgRating)
+      ? 0.18
+      : 1.0;
+    if (Math.random() < devBaseChance * playFactor * headroomFactor * challengeFactor) {
       p.rating = clamp(p.rating + 1, 8, p.truePotential);
       p.potentialMin = Math.max(p.potentialMin, p.rating);
     }
@@ -1024,7 +1212,12 @@ export function simulateYouthMatchday(state: GameState, matchday: number): void 
   for (const ageGroup of YOUTH_AGE_GROUPS) {
     const team = academy.teams[ageGroup];
     if (team) {
-      simulateYouthLeagueRound(team, matchday, userClub.facilities.youthPitch);
+      simulateYouthLeagueRound(
+        team,
+        matchday,
+        userClub.facilities.youthPitch,
+        userLeague.tier,
+      );
     }
   }
 
@@ -1033,12 +1226,8 @@ export function simulateYouthMatchday(state: GameState, matchday: number): void 
   if (scouting && matchday + 1 >= scouting.completesAtMatchday) {
     const count = randInt(2, 3);
     const prospects: YouthPlayer[] = [];
-    const pitchBonus =
-      userClub.facilities.youthPitch >= 7
-        ? 2
-        : userClub.facilities.youthPitch >= 4
-          ? 1
-          : 0;
+    const maxQualityBonus = userClub.facilities.youthPitch >= 7 ? 1 : 0;
+    let starterReadyInBatch = 0;
 
     for (let i = 0; i < count; i++) {
       const group: YouthAgeGroup =
@@ -1048,6 +1237,19 @@ export function simulateYouthMatchday(state: GameState, matchday: number): void 
       const pos: Position | undefined =
         scouting.focus === 'ALL' ? undefined : scouting.focus;
 
+      let talentTier = rollYouthTalentTier(
+        userLeague.tier,
+        userClub.facilities.youthPitch,
+        0.04,
+      );
+      if (talentTier === 'starter_ready') {
+        if (starterReadyInBatch >= 1) {
+          talentTier = Math.random() < 0.35 ? 'high_potential' : 'depth';
+        } else {
+          starterReadyInBatch += 1;
+        }
+      }
+
       prospects.push(
         generateYouthPlayer(
           group,
@@ -1056,7 +1258,8 @@ export function simulateYouthMatchday(state: GameState, matchday: number): void 
           matchday,
           'scouting',
           pos,
-          randInt(1, 2 + pitchBonus),
+          randInt(0, maxQualityBonus),
+          talentTier,
         ),
       );
     }
@@ -1122,7 +1325,10 @@ export function advanceYouthAcademyForNewSeason(
     const team = academy.teams[ageGroup];
     if (!team) continue;
 
+    const teamAvgRating = getYouthTeamAverageRating(team);
+
     for (const p of team.players) {
+      const outgrowing = isYouthPlayerOutgrowingLeague(p, tier, teamAvgRating);
       p.age += 1;
 
       if (p.age > 19) {
@@ -1132,10 +1338,17 @@ export function advanceYouthAcademyForNewSeason(
 
       // End-of-season development bump
       if (p.rating < p.truePotential) {
-        const playFactor = p.appearances >= 12 ? 1.0 : p.appearances >= 5 ? 0.7 : 0.4;
-        const gain = Math.round(
-          (randInt(1, 3) + youthPitch * 0.25) * playFactor,
-        );
+        let gain: number;
+        if (outgrowing) {
+          // Stagnates in the youth league: usually 0, at most a rare +1 if playing regularly
+          const rareChance = p.appearances >= 12 ? 0.18 : 0.06;
+          gain = Math.random() < rareChance ? 1 : 0;
+        } else {
+          const playFactor = p.appearances >= 12 ? 1.0 : p.appearances >= 5 ? 0.7 : 0.4;
+          gain = Math.round(
+            (randInt(1, 2) + youthPitch * 0.12) * playFactor,
+          );
+        }
         p.rating = clamp(p.rating + Math.max(0, gain), 8, p.truePotential);
         p.potentialMin = Math.max(p.potentialMin, p.rating);
       }
@@ -1155,7 +1368,7 @@ export function advanceYouthAcademyForNewSeason(
     }
   }
 
-  // Fresh U15 intake (at least 9 players)
+  // Fresh U15 intake (at least 9 players) using balanced cohort talent distribution
   const u15Template: Position[] = [
     'TW',
     'ABW',
@@ -1167,24 +1380,56 @@ export function advanceYouthAcademyForNewSeason(
     'STU',
     'STU',
   ];
-  for (const pos of u15Template) {
-    if (nextRosters.U15.length >= 10) break;
+  const neededU15 = Math.min(
+    u15Template.length,
+    Math.max(0, 10 - nextRosters.U15.length),
+  );
+  const u15CohortTiers = buildCohortTalentTiers(neededU15, tier, youthPitch);
+  for (let i = 0; i < neededU15; i++) {
     nextRosters.U15.push(
-      generateYouthPlayer('U15', tier, youthPitch, 1, 'akademie', pos, 0),
+      generateYouthPlayer(
+        'U15',
+        tier,
+        youthPitch,
+        1,
+        'akademie',
+        u15Template[i],
+        0,
+        u15CohortTiers[i],
+      ),
     );
   }
 
   // Ensure every age group has a playable squad (at least 7 players and 1 TW)
+  // Emergency fill-ins are generated as bench/depth players so thinning a squad cannot farm stars
   for (const ageGroup of YOUTH_AGE_GROUPS) {
     const roster = nextRosters[ageGroup];
     if (!roster.some((p) => p.position === 'TW')) {
       roster.push(
-        generateYouthPlayer(ageGroup, tier, youthPitch, 1, 'akademie', 'TW', 0),
+        generateYouthPlayer(
+          ageGroup,
+          tier,
+          youthPitch,
+          1,
+          'akademie',
+          'TW',
+          0,
+          'depth',
+        ),
       );
     }
     while (roster.length < 7) {
       roster.push(
-        generateYouthPlayer(ageGroup, tier, youthPitch, 1, 'akademie', undefined, 0),
+        generateYouthPlayer(
+          ageGroup,
+          tier,
+          youthPitch,
+          1,
+          'akademie',
+          undefined,
+          0,
+          'depth',
+        ),
       );
     }
   }

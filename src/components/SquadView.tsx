@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { UserMinus, Users } from 'lucide-react';
+import { HeartPulse, UserMinus, Users } from 'lucide-react';
 import type { GameState, Player, Position } from '../engine/types';
 import { getClubAverageRating } from '../engine/generator';
 import { PERSONALITY_META } from '../engine/amateurSystem';
@@ -44,9 +44,36 @@ function renderCardChips(player: Player) {
   );
 }
 
+function renderInjuryBadge(player: Player) {
+  const weeks = player.injuredWeeks ?? 0;
+  if (weeks <= 0) return null;
+  const label = player.injuryName
+    ? `${player.injuryName} · ${weeks} Wo.`
+    : `Verletzt · ${weeks} Wo.`;
+  const tooltip = player.injuryName
+    ? `Verletzt: ${player.injuryName} (noch ${weeks} ${weeks === 1 ? 'Woche' : 'Wochen'})`
+    : `Verletzt (noch ${weeks} ${weeks === 1 ? 'Woche' : 'Wochen'})`;
+
+  return (
+    <span
+      className="pill pill--crimson tnum"
+      title={tooltip}
+      style={{
+        fontSize: 11,
+        padding: '1px 7px',
+        gap: 4,
+        lineHeight: 1.35,
+      }}
+    >
+      <HeartPulse size={11} aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  );
+}
+
 export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
   const userClub = state.clubs[state.userClubId];
-  const [posFilter, setPosFilter] = useState<'ALL' | Position>('ALL');
+  const [posFilter, setPosFilter] = useState<'ALL' | 'INJURED' | Position>('ALL');
 
   const avgRating = getClubAverageRating(userClub);
   const avgAge =
@@ -54,17 +81,27 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
       ? userClub.players.reduce((sum, p) => sum + p.age, 0) / userClub.players.length
       : 0;
 
-  const counts = useMemo(() => {
+  const { counts, injuredCount } = useMemo(() => {
     const c: Record<Position, number> = { TW: 0, ABW: 0, MIT: 0, STU: 0 };
+    let injured = 0;
     for (const p of userClub.players) {
       c[p.position] += 1;
+      if ((p.injuredWeeks ?? 0) > 0) {
+        injured += 1;
+      }
     }
-    return c;
+    return { counts: c, injuredCount: injured };
   }, [userClub.players]);
+
+  const effectiveFilter = posFilter === 'INJURED' && injuredCount === 0 ? 'ALL' : posFilter;
 
   const sortedPlayers = useMemo(() => {
     return userClub.players
-      .filter((p) => posFilter === 'ALL' || p.position === posFilter)
+      .filter((p) => {
+        if (effectiveFilter === 'ALL') return true;
+        if (effectiveFilter === 'INJURED') return (p.injuredWeeks ?? 0) > 0;
+        return p.position === effectiveFilter;
+      })
       .slice()
       .sort((a, b) => {
         if (POS_ORDER[a.position] !== POS_ORDER[b.position]) {
@@ -72,59 +109,68 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
         }
         return b.rating - a.rating;
       });
-  }, [userClub.players, posFilter]);
+  }, [userClub.players, effectiveFilter]);
 
   const canRelease = userClub.players.length > 13;
 
   return (
     <>
-      <div className="section-header">
-        <div>
-          <h1 className="section-title">Kader · {userClub.name}</h1>
-          <p className="section-lead">
-            Übersicht über Stärke, Potenzialspanne, Spielzeit-Rolle und Saisoneinsätze.
-          </p>
+      {/* Compact Header & Inline Summary Strip */}
+      <div
+        className="section-header"
+        style={{
+          marginBottom: 0,
+          alignItems: 'center',
+          gap: '8px 14px',
+        }}
+      >
+        <h1 className="section-title" style={{ margin: 0 }}>
+          Kader · {userClub.name}
+        </h1>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 6,
+          }}
+        >
+          <span className="pill pill--green tnum" title="Durchschnittliche Kaderstärke">
+            Ø Stärke {avgRating.toFixed(1)}
+          </span>
+          <span className="pill pill--neutral tnum">
+            {userClub.players.length} Spieler · Ø {avgAge.toFixed(1)} J.
+          </span>
+          <span className="pill pill--neutral mono" style={{ fontSize: 11.5 }}>
+            TW {counts.TW} · ABW {counts.ABW} · MIT {counts.MIT} · STU {counts.STU}
+          </span>
+          {injuredCount > 0 ? (
+            <button
+              type="button"
+              className="pill pill--crimson tnum"
+              style={{ cursor: 'pointer' }}
+              title="Verletzte Spieler filtern"
+              onClick={() =>
+                setPosFilter((prev) => (prev === 'INJURED' ? 'ALL' : 'INJURED'))
+              }
+            >
+              <HeartPulse size={12} aria-hidden="true" />
+              {injuredCount} Verletzt
+            </button>
+          ) : (
+            <span className="pill pill--green" title="Keine verletzten Spieler">
+              Alle fit
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Squad Summary (4-col on desktop, 2x2 on mobile portrait) */}
-      <section className="squad-kpi-grid">
-        <div className="card card--compact">
-          <div className="stat-tile__label">Ø Stärke</div>
-          <div className="stat-tile__value tnum">{avgRating.toFixed(1)}</div>
-        </div>
-        <div className="card card--compact">
-          <div className="stat-tile__label">Kadergröße</div>
-          <div className="stat-tile__value tnum">{userClub.players.length} Spieler</div>
-        </div>
-        <div className="card card--compact">
-          <div className="stat-tile__label">Ø Alter</div>
-          <div className="stat-tile__value tnum">{avgAge.toFixed(1)} J.</div>
-        </div>
-        <div className="card card--compact">
-          <div className="stat-tile__label">Verteilung</div>
-          <div className="squad-kpi-dist">
-            <span className="squad-kpi-dist__item">
-              <span className="squad-kpi-dist__pos">TW</span> {counts.TW}
-            </span>
-            <span className="squad-kpi-dist__item">
-              <span className="squad-kpi-dist__pos">ABW</span> {counts.ABW}
-            </span>
-            <span className="squad-kpi-dist__item">
-              <span className="squad-kpi-dist__pos">MIT</span> {counts.MIT}
-            </span>
-            <span className="squad-kpi-dist__item">
-              <span className="squad-kpi-dist__pos">STU</span> {counts.STU}
-            </span>
-          </div>
-        </div>
-      </section>
-
       {/* Position Filter + Responsive Squad List */}
       <section className="card card--flush">
-        <div className="squad-list-header">
+        <div className="squad-list-header" style={{ padding: '11px 14px' }}>
           <div className="card__title">
-            <Users size={17} />
+            <Users size={16} />
             Mannschaftsliste
           </div>
 
@@ -133,13 +179,35 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
               <button
                 key={pos}
                 type="button"
-                className={`squad-filter-btn ${posFilter === pos ? 'is-active' : ''}`}
-                aria-pressed={posFilter === pos}
+                className={`squad-filter-btn ${effectiveFilter === pos ? 'is-active' : ''}`}
+                aria-pressed={effectiveFilter === pos}
                 onClick={() => setPosFilter(pos)}
               >
                 {pos === 'ALL' ? `Alle (${userClub.players.length})` : `${pos} (${counts[pos]})`}
               </button>
             ))}
+            {injuredCount > 0 && (
+              <button
+                type="button"
+                className={`squad-filter-btn ${effectiveFilter === 'INJURED' ? 'is-active' : ''}`}
+                aria-pressed={effectiveFilter === 'INJURED'}
+                onClick={() => setPosFilter('INJURED')}
+                style={
+                  effectiveFilter === 'INJURED'
+                    ? {
+                        background: 'var(--accent-crimson)',
+                        borderColor: 'var(--accent-crimson)',
+                        color: '#ffffff',
+                      }
+                    : {
+                        color: 'var(--accent-crimson)',
+                        borderColor: 'var(--accent-crimson-border)',
+                      }
+                }
+              >
+                Verletzt ({injuredCount})
+              </button>
+            )}
           </div>
         </div>
 
@@ -162,14 +230,23 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
             <tbody>
               {sortedPlayers.map((player) => {
                 const personalityMeta = PERSONALITY_META[player.personality];
+                const isInjured = (player.injuredWeeks ?? 0) > 0;
                 return (
-                  <tr key={player.id}>
+                  <tr
+                    key={player.id}
+                    style={
+                      isInjured
+                        ? { background: 'var(--accent-crimson-soft)' }
+                        : undefined
+                    }
+                  >
                     <td>
                       <span className={getPositionClass(player.position)}>{player.position}</span>
                     </td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span style={{ fontWeight: 600 }}>{player.name}</span>
+                        {renderInjuryBadge(player)}
                         <span
                           className={`personality-badge personality-badge--${personalityMeta.moodTone}`}
                           title={personalityMeta.shortDesc}
@@ -236,7 +313,7 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
               {sortedPlayers.length === 0 && (
                 <tr>
                   <td colSpan={9} className="squad-empty-state">
-                    Keine Spieler auf dieser Position im Kader.
+                    Keine Spieler für diesen Filter im Kader.
                   </td>
                 </tr>
               )}
@@ -248,15 +325,28 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
         <div className="squad-cards-mobile">
           {sortedPlayers.map((player) => {
             const personalityMeta = PERSONALITY_META[player.personality];
+            const isInjured = (player.injuredWeeks ?? 0) > 0;
             return (
-              <article key={player.id} className="squad-player-card">
-                {/* Row 1: Position + Name + Personality + Prominent Strength */}
+              <article
+                key={player.id}
+                className="squad-player-card"
+                style={
+                  isInjured
+                    ? {
+                        borderLeft: '3px solid var(--accent-crimson)',
+                        background: 'var(--accent-crimson-soft)',
+                      }
+                    : undefined
+                }
+              >
+                {/* Row 1: Position + Name + Injury + Personality + Prominent Strength */}
                 <div className="squad-player-card__top">
                   <div className="squad-player-card__identity">
                     <span className={getPositionClass(player.position)}>{player.position}</span>
                     <div className="squad-player-card__name-wrap">
                       <div className="squad-player-card__name-line">
                         <span className="squad-player-card__name">{player.name}</span>
+                        {renderInjuryBadge(player)}
                         <span
                           className={`personality-badge personality-badge--${personalityMeta.moodTone}`}
                           title={personalityMeta.shortDesc}
@@ -336,7 +426,7 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
           })}
 
           {sortedPlayers.length === 0 && (
-            <div className="squad-empty-state">Keine Spieler auf dieser Position im Kader.</div>
+            <div className="squad-empty-state">Keine Spieler für diesen Filter im Kader.</div>
           )}
         </div>
       </section>

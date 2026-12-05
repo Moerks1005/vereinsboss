@@ -1,5 +1,6 @@
 import type {
   Club,
+  FriendlyFixture,
   GameState,
   League,
   MatchEventNote,
@@ -10,7 +11,11 @@ import type {
   Position,
   SeasonSummary,
   StandingRow,
+  TrainingFocus,
+  UpcomingWeekEvent,
   UserMatchReport,
+  WeeklySummary,
+  WeeklyTrainingReport,
 } from './types.ts';
 import {
   CUP_ROUND_NAMES,
@@ -18,6 +23,7 @@ import {
   createCupCompetition,
   createInitialStandings,
   generateRoundRobinFixtures,
+  generateSeasonalFriendlies,
   generateSinglePlayer,
   generateTrialistOffer,
   getClubAverageRating,
@@ -28,17 +34,37 @@ import {
   recalculatePlayingTimeRoles,
 } from './generator.ts';
 import {
+  CUP_ROUND_DEFAULT_WEEKS,
+  SUMMER_WINDOW_END_WEEK,
+  SUMMER_WINDOW_START_WEEK,
+  TOTAL_SEASON_WEEKS,
+  WINTER_WINDOW_END_WEEK,
+  WINTER_WINDOW_START_WEEK,
+  getSeasonScheduleMap,
+  getWeekInfo,
+} from './calendar.ts';
+import {
   advanceYouthAcademyForNewSeason,
   simulateYouthMatchday,
 } from './youthAcademy.ts';
 
-const CUP_ROUND_MATCHDAYS: Record<number, number> = {
-  1: 4,
-  2: 9,
-  3: 14,
-  4: 19,
-  5: 24,
-};
+const INJURY_CATALOG: readonly { name: string; minWeeks: number; maxWeeks: number }[] = [
+  { name: 'Oberschenkelprellung', minWeeks: 1, maxWeeks: 1 },
+  { name: 'Knieprellung', minWeeks: 1, maxWeeks: 2 },
+  { name: 'Muskelzerrung', minWeeks: 1, maxWeeks: 2 },
+  { name: 'Adduktorenprobleme', minWeeks: 2, maxWeeks: 3 },
+  { name: 'Bänderdehnung', minWeeks: 2, maxWeeks: 3 },
+  { name: 'Sprunggelenksverletzung', minWeeks: 2, maxWeeks: 4 },
+  { name: 'Muskelfaserriss', minWeeks: 3, maxWeeks: 5 },
+];
+
+function rollInjury(): { injuryName: string; weeks: number } {
+  const entry = INJURY_CATALOG[Math.floor(Math.random() * INJURY_CATALOG.length)];
+  return {
+    injuryName: entry.name,
+    weeks: randInt(entry.minWeeks, entry.maxWeeks),
+  };
+}
 
 const CUP_ROUND_PRIZE_MONEY: Record<number, number> = {
   1: 1_500,
@@ -81,8 +107,11 @@ function addNews(
 }
 
 function selectMatchSquad(club: Club): { starters: Player[]; subs: Player[] } {
+  const fitPlayers = club.players.filter((p) => (p.injuredWeeks ?? 0) <= 0);
+  const pool = fitPlayers.length > 0 ? fitPlayers : club.players;
+
   const byPos = (pos: Position) =>
-    club.players
+    pool
       .filter((p) => p.position === pos)
       .sort((a, b) => b.rating + b.form * 0.08 - (a.rating + a.form * 0.08));
 
@@ -105,15 +134,15 @@ function selectMatchSquad(club: Club): { starters: Player[]; subs: Player[] } {
   take(byPos('MIT'), 4);
   take(byPos('STU'), 2);
 
-  // Fill any remaining starter spots with best available players
+  // Fill any remaining starter spots with best available fit players
   if (starters.length < 11) {
-    const rest = club.players
+    const rest = pool
       .filter((p) => !picked.has(p.id))
       .sort((a, b) => b.rating - a.rating);
     take(rest, 11 - starters.length);
   }
 
-  const remaining = club.players
+  const remaining = pool
     .filter((p) => !picked.has(p.id))
     .sort((a, b) => b.rating - a.rating);
   const subs = remaining.slice(0, Math.min(3, remaining.length));
@@ -428,6 +457,17 @@ function simulateSingleMatch(
     club.teamMood = clamp(club.teamMood + rawMoodDelta, 15, 98);
     const actualMoodDelta = club.teamMood - prevMood;
 
+    // Small chance of a match injury, reduced by pitch quality
+    const matchInjuryChance = Math.max(0.012, 0.045 - club.facilities.pitch * 0.003);
+    if (participants.length > 0 && Math.random() < matchInjuryChance) {
+      const victim = participants[Math.floor(Math.random() * participants.length)];
+      if (victim && (victim.injuredWeeks ?? 0) <= 0) {
+        const { injuryName, weeks } = rollInjury();
+        victim.injuredWeeks = weeks;
+        victim.injuryName = injuryName;
+      }
+    }
+
     recalculatePlayingTimeRoles(club);
     return actualMoodDelta;
   };
@@ -572,22 +612,28 @@ function applyUserMatchdayFinances(
   }
 }
 
-function simulateCupRoundIfScheduled(state: GameState, matchday: number): void {
+function simulateCupRoundIfScheduled(
+  state: GameState,
+  week: number,
+  forceRun = false,
+): UserMatchReport | null {
   const cup = state.cup;
-  if (cup.winnerClubId !== null) return;
+  if (cup.winnerClubId !== null) return null;
 
-  const scheduledMd = CUP_ROUND_MATCHDAYS[cup.currentRound];
-  if (scheduledMd !== matchday) return;
+  const cupWeeks = state.cupRoundWeeks ?? CUP_ROUND_DEFAULT_WEEKS;
+  const scheduledWeek = cupWeeks[cup.currentRound] ?? CUP_ROUND_DEFAULT_WEEKS[cup.currentRound];
+  if (!forceRun && scheduledWeek !== week) return null;
 
   const roundFixtures = cup.fixtures.filter(
-    (f) => !f.played && f.matchday === matchday,
+    (f) => !f.played && (f.cupRoundName === cup.roundName || f.matchday === week),
   );
-  if (roundFixtures.length === 0) return;
+  if (roundFixtures.length === 0) return null;
 
   const winners: string[] = [];
   const prize = CUP_ROUND_PRIZE_MONEY[cup.currentRound] ?? 1_500;
   const userClub = state.clubs[state.userClubId];
   const userLeague = state.leagues[userClub.leagueId];
+  let userCupReport: UserMatchReport | null = null;
 
   for (const fx of roundFixtures) {
     const home = state.clubs[fx.homeClubId];
@@ -631,7 +677,7 @@ function simulateCupRoundIfScheduled(state: GameState, matchday: number): void {
 
       const report: UserMatchReport = {
         fixtureId: fx.id,
-        matchday,
+        matchday: week,
         competitionName: `${cup.name} – ${cup.roundName}`,
         isCup: true,
         homeClubId: home.id,
@@ -646,6 +692,7 @@ function simulateCupRoundIfScheduled(state: GameState, matchday: number): void {
         events,
       };
       state.lastUserMatchReport = report;
+      userCupReport = report;
 
       if (userWon) {
         addNews(
@@ -676,13 +723,14 @@ function simulateCupRoundIfScheduled(state: GameState, matchday: number): void {
         'cup',
       );
     }
-    return;
+    return userCupReport;
   }
 
   // Pair winners for next cup round
   const nextRound = cup.currentRound + 1;
   const nextRoundName = CUP_ROUND_NAMES[nextRound] ?? `Runde ${nextRound}`;
-  const nextMd = CUP_ROUND_MATCHDAYS[nextRound] ?? matchday + 5;
+  const nextWeek =
+    cupWeeks[nextRound] ?? CUP_ROUND_DEFAULT_WEEKS[nextRound] ?? Math.min(51, week + 6);
 
   for (let i = winners.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -707,7 +755,7 @@ function simulateCupRoundIfScheduled(state: GameState, matchday: number): void {
     cup.fixtures.push({
       id: `cup_s${state.season}_r${nextRound}_${i / 2 + 1}`,
       leagueId: 'cup_bayern',
-      matchday: nextMd,
+      matchday: nextWeek,
       homeClubId: homeId,
       awayClubId: awayId,
       homeGoals: null,
@@ -720,6 +768,7 @@ function simulateCupRoundIfScheduled(state: GameState, matchday: number): void {
 
   cup.currentRound = nextRound;
   cup.roundName = nextRoundName;
+  return userCupReport;
 }
 
 function formatSigned(val: number): string {
@@ -908,108 +957,858 @@ function maybeTriggerMoodEvent(state: GameState, matchday: number): MoodEvent | 
   return event;
 }
 
-export function advanceMatchday(state: GameState): GameState {
+function processPendingTransfersForWindow(
+  state: GameState,
+  targetWindow: 'summer' | 'winter',
+): string[] {
+  const userClub = state.clubs[state.userClubId];
+  if (!userClub || !Array.isArray(state.pendingTransfers) || state.pendingTransfers.length === 0) {
+    return [];
+  }
+
+  const remaining = [];
+  const arrivals: string[] = [];
+
+  for (const pt of state.pendingTransfers) {
+    if (pt.targetWindow !== targetWindow) {
+      remaining.push(pt);
+      continue;
+    }
+
+    const fromClub = state.clubs[pt.fromClubId];
+    if (!fromClub) continue;
+
+    const idx = fromClub.players.findIndex((p) => p.id === pt.playerId);
+    if (idx === -1) continue;
+
+    const [player] = fromClub.players.splice(idx, 1);
+    player.joinedSeason = state.season;
+    player.isTrialist = undefined;
+    userClub.players.push(player);
+
+    recalculatePlayingTimeRoles(fromClub);
+    recalculatePlayingTimeRoles(userClub);
+
+    const arrivalLabel = `${player.name} (${player.position}, Stärke ${player.rating}, von ${pt.fromClubName})`;
+    arrivals.push(arrivalLabel);
+
+    const windowLabel =
+      targetWindow === 'summer'
+        ? 'Wechselperiode I (Sommer)'
+        : 'Wechselperiode II (Winter)';
+    addNews(
+      state,
+      `Neuzugang eingetroffen: ${player.name}`,
+      `${player.name} (${player.position}, ${player.age} J.) wechselt mit Öffnung der ${windowLabel} von ${pt.fromClubName} zu ${userClub.name}!`,
+      'recruiting',
+    );
+  }
+
+  state.pendingTransfers = remaining;
+  return arrivals;
+}
+
+const TRAINING_FOCUS_CONFIG: Record<
+  TrainingFocus,
+  {
+    growthMult: number;
+    formMin: number;
+    formMax: number;
+    moodMin: number;
+    moodMax: number;
+    injuryMult: number;
+  }
+> = {
+  balanced: {
+    growthMult: 1.0,
+    formMin: 0,
+    formMax: 2,
+    moodMin: 0,
+    moodMax: 1,
+    injuryMult: 1.0,
+  },
+  technique: {
+    growthMult: 1.38,
+    formMin: 0,
+    formMax: 1,
+    moodMin: 0,
+    moodMax: 0,
+    injuryMult: 1.0,
+  },
+  fitness: {
+    growthMult: 0.85,
+    formMin: 2,
+    formMax: 4,
+    moodMin: -1,
+    moodMax: 0,
+    injuryMult: 1.3,
+  },
+  teamspirit: {
+    growthMult: 0.75,
+    formMin: 0,
+    formMax: 2,
+    moodMin: 2,
+    moodMax: 3,
+    injuryMult: 0.7,
+  },
+};
+
+function getClubMatchesPlayed(state: GameState, club: Club): number {
+  let leaguePlayed =
+    state.leagues[club.leagueId]?.standings.find((s) => s.clubId === club.id)?.played ?? -1;
+
+  // After promotion/relegation swaps (before standings reset), the club's completed
+  // standing row still lives in its previous league.
+  if (leaguePlayed < 0) {
+    leaguePlayed = 0;
+    for (const lg of Object.values(state.leagues)) {
+      const row = lg.standings.find((s) => s.clubId === club.id);
+      if (row) {
+        leaguePlayed = row.played;
+        break;
+      }
+    }
+  }
+
+  let cupPlayed = 0;
+  for (const f of state.cup.fixtures) {
+    if (f.played && (f.homeClubId === club.id || f.awayClubId === club.id)) {
+      cupPlayed += 1;
+    }
+  }
+
+  const totalMatches = leaguePlayed + cupPlayed;
+  if (totalMatches > 0) {
+    return totalMatches;
+  }
+
+  return club.players.reduce((m, p) => Math.max(m, p.appearances), 0);
+}
+
+/**
+ * Computes a development speed multiplier based on a player's competitive playing time.
+ * - Pre-season / < 2 club matches: 1.0x (neutral)
+ * - Regular starter (minutesRatio >= 0.70): ~1.22x–1.34x
+ * - Solid rotation (minutesRatio >= 0.35): ~0.95x–1.12x
+ * - Low playing time / occasional sub (minutesRatio >= 0.12): ~0.55x–0.87x
+ * - Benchwarmer (minutesRatio < 0.12): ~0.25x–0.40x
+ */
+export function getPlayingTimeDevelopmentFactor(
+  player: Player,
+  clubMatchesPlayed: number,
+): number {
+  if (clubMatchesPlayed < 2) {
+    return 1.0;
+  }
+
+  const maxPossibleMinutes = clubMatchesPlayed * 90;
+  const minutesRatio = clamp(player.minutesPlayed / maxPossibleMinutes, 0, 1);
+
+  let baseFactor: number;
+  if (minutesRatio >= 0.7) {
+    const t = (minutesRatio - 0.7) / 0.3;
+    baseFactor = 1.22 + t * 0.08;
+  } else if (minutesRatio >= 0.35) {
+    const t = (minutesRatio - 0.35) / 0.35;
+    baseFactor = 0.95 + t * 0.15;
+  } else if (minutesRatio >= 0.12) {
+    const t = (minutesRatio - 0.12) / 0.23;
+    baseFactor = 0.55 + t * 0.3;
+  } else {
+    const t = minutesRatio / 0.12;
+    baseFactor = 0.25 + t * 0.15;
+  }
+
+  const startRatio = clamp(player.starts / clubMatchesPlayed, 0, 1);
+  let roleBonus = 0;
+  if (player.playingTimeRole === 'Stammspieler' && startRatio >= 0.5) {
+    roleBonus = 0.04;
+  } else if (player.playingTimeRole === 'Rotation' && player.appearances >= 2) {
+    roleBonus = 0.02;
+  } else if (player.playingTimeRole === 'Bankdrücker' && minutesRatio < 0.12) {
+    roleBonus = -0.02;
+  }
+
+  return clamp(Math.round((baseFactor + roleBonus) * 100) / 100, 0.25, 1.35);
+}
+
+function runWeeklyTraining(state: GameState, week: number): WeeklyTrainingReport {
+  const userClub = state.clubs[state.userClubId];
+  const focus: TrainingFocus = state.trainingFocus ?? 'balanced';
+  const cfg = TRAINING_FOCUS_CONFIG[focus];
+
+  const developedPlayers: WeeklyTrainingReport['developedPlayers'] = [];
+  const injuries: WeeklyTrainingReport['injuries'] = [];
+  const recoveredPlayers: string[] = [];
+
+  let moodDelta = 0;
+  let formAvgDelta = 0;
+
+  if (userClub && userClub.players.length > 0) {
+    const prevAvgForm =
+      userClub.players.reduce((sum, p) => sum + p.form, 0) / userClub.players.length;
+    const prevMood = userClub.teamMood;
+
+    // 1. Heal existing injuries
+    for (const p of userClub.players) {
+      if ((p.injuredWeeks ?? 0) > 0) {
+        p.injuredWeeks = Math.max(0, (p.injuredWeeks ?? 0) - 1);
+        if (p.injuredWeeks === 0) {
+          p.injuryName = undefined;
+          recoveredPlayers.push(p.name);
+        }
+      }
+    }
+
+    // 2. Apply training focus to mood & form + accumulate realistic trainingProgress
+    const rawMoodGain =
+      randInt(cfg.moodMin, cfg.moodMax) +
+      (userClub.facilities.clubhouse >= 5 && Math.random() < 0.35 ? 1 : 0);
+    userClub.teamMood = clamp(userClub.teamMood + rawMoodGain, 15, 98);
+    moodDelta = userClub.teamMood - prevMood;
+
+    const facilityGrowthBonus =
+      1 + (userClub.facilities.trainingGear + userClub.facilities.youthPitch) * 0.035;
+    const userMatchesPlayed = getClubMatchesPlayed(state, userClub);
+
+    for (const p of userClub.players) {
+      if ((p.injuredWeeks ?? 0) > 0) {
+        // Injured players lose a tiny bit of match sharpness and gain no training progress
+        p.form = clamp(p.form - 1, 30, 99);
+        continue;
+      }
+
+      // Form adjustment (slight pull toward 68 so form stays realistic)
+      const drift = p.form > 82 ? -1 : p.form < 55 ? 1 : 0;
+      const formGain = randInt(cfg.formMin, cfg.formMax) + drift;
+      p.form = clamp(p.form + formGain, 30, 99);
+
+      // Realistic slow rating development via trainingProgress (0..100 -> +1 rating)
+      if (p.rating < p.truePotential && p.age <= 27) {
+        const potentialGap = p.truePotential - p.rating;
+        const isWonderkid = potentialGap >= 12 && p.age <= 21;
+
+        let baseProgress: number;
+        if (isWonderkid) {
+          baseProgress = 5.5 + Math.random() * 4.5; // ~3-5 rating/season
+        } else if (p.age <= 21) {
+          baseProgress = 0.9 + Math.random() * 1.1; // ~0-1 rating/season
+        } else if (p.age <= 25) {
+          baseProgress = 0.45 + Math.random() * 0.75; // rare +1/season
+        } else {
+          baseProgress = 0.15 + Math.random() * 0.35; // very rare +1
+        }
+
+        const personalityMult = p.personality === 'Trainingsweltmeister' ? 1.25 : 1.0;
+        const playingTimeFactor = getPlayingTimeDevelopmentFactor(p, userMatchesPlayed);
+        const gained =
+          baseProgress * cfg.growthMult * facilityGrowthBonus * personalityMult * playingTimeFactor;
+        p.trainingProgress = (p.trainingProgress ?? 0) + gained;
+
+        if (p.trainingProgress >= 100) {
+          const oldRating = p.rating;
+          p.rating = clamp(p.rating + 1, 10, p.truePotential);
+          p.potentialMin = Math.max(p.potentialMin, p.rating);
+          p.trainingProgress = Math.max(0, p.trainingProgress - 100);
+          if (p.rating > oldRating) {
+            developedPlayers.push({
+              playerId: p.id,
+              playerName: p.name,
+              oldRating,
+              newRating: p.rating,
+              isWonderkid,
+            });
+          }
+        }
+      }
+    }
+
+    // 3. Roll realistic training injury (reduced by pitch quality)
+    const fitPlayers = userClub.players.filter((p) => (p.injuredWeeks ?? 0) <= 0);
+    const trainingInjuryChance = Math.max(
+      0.018,
+      (0.095 - userClub.facilities.pitch * 0.0065) * cfg.injuryMult,
+    );
+    if (fitPlayers.length > 11 && Math.random() < trainingInjuryChance) {
+      const victim = fitPlayers[Math.floor(Math.random() * fitPlayers.length)];
+      const { injuryName, weeks } = rollInjury();
+      victim.injuredWeeks = weeks;
+      victim.injuryName = injuryName;
+      injuries.push({
+        playerId: victim.id,
+        playerName: victim.name,
+        injuryName,
+        weeks,
+      });
+      addNews(
+        state,
+        `Trainingsverletzung: ${victim.name} fällt aus`,
+        `${victim.name} zog sich im Training eine ${injuryName} zu und fehlt voraussichtlich ${weeks} ${weeks === 1 ? 'Woche' : 'Wochen'}.`,
+        'club',
+      );
+    }
+
+    const nextAvgForm =
+      userClub.players.reduce((sum, p) => sum + p.form, 0) / userClub.players.length;
+    formAvgDelta = Math.round((nextAvgForm - prevAvgForm) * 10) / 10;
+  }
+
+  // Light maintenance for AI clubs (injury healing & gentle form drift)
+  for (const club of Object.values(state.clubs)) {
+    if (club.id === state.userClubId) continue;
+    for (const p of club.players) {
+      if ((p.injuredWeeks ?? 0) > 0) {
+        p.injuredWeeks = Math.max(0, (p.injuredWeeks ?? 0) - 1);
+        if (p.injuredWeeks === 0) {
+          p.injuryName = undefined;
+        }
+      } else if (p.form > 75) {
+        p.form -= 1;
+      } else if (p.form < 58) {
+        p.form += 1;
+      }
+    }
+  }
+
+  return {
+    week,
+    focus,
+    moodDelta,
+    formAvgDelta,
+    developedPlayers,
+    injuries,
+    recoveredPlayers,
+  };
+}
+
+function simulateFriendlyMatch(
+  state: GameState,
+  friendly: FriendlyFixture,
+): UserMatchReport | null {
+  const home = state.clubs[friendly.homeClubId];
+  const away = state.clubs[friendly.awayClubId];
+  if (!home || !away) return null;
+
+  const userClub = state.clubs[state.userClubId];
+  const userLeague = state.leagues[userClub.leagueId];
+  const homeTier = state.leagues[home.leagueId]?.tier ?? 8;
+
+  const homeAvg = getClubAverageRating(home);
+  const awayAvg = getClubAverageRating(away);
+  const diff = homeAvg + 1.5 - awayAvg + (Math.random() - 0.5) * 10;
+
+  const homeLambda = clamp(1.45 + diff * 0.045, 0.3, 4.2);
+  const awayLambda = clamp(1.2 - diff * 0.045, 0.25, 3.8);
+
+  const homeGoals = samplePoisson(homeLambda, 8);
+  const awayGoals = samplePoisson(awayLambda, 8);
+
+  const leagueAtt = computeAttendance(home, homeTier, false);
+  const attendance = Math.max(20, Math.round(leagueAtt * 0.45));
+
+  friendly.homeGoals = homeGoals;
+  friendly.awayGoals = awayGoals;
+  friendly.played = true;
+  friendly.attendance = attendance;
+
+  const events: MatchEventNote[] = [];
+  const applyFriendlyPractice = (club: Club, goalsFor: number, goalsAgainst: number): number => {
+    const { starters, subs } = selectMatchSquad(club);
+    const participants = [...starters, ...subs];
+
+    for (let g = 0; g < goalsFor; g++) {
+      const scorer = pickGoalScorer(participants);
+      if (scorer) {
+        const assister = Math.random() < 0.7 ? pickAssister(participants, scorer.id) : null;
+        events.push({
+          minute: randInt(4, 89),
+          type: 'goal',
+          playerName: scorer.name,
+          clubId: club.id,
+          assistPlayerName: assister?.name,
+        });
+      }
+    }
+
+    // Match practice boosts form without polluting official league/cup stats
+    const won = goalsFor > goalsAgainst;
+    for (const p of participants) {
+      p.form = clamp(p.form + (won ? randInt(2, 4) : randInt(1, 3)), 30, 99);
+    }
+
+    const prevMood = club.teamMood;
+    const moodGain = won ? 1 : 0;
+    club.teamMood = clamp(club.teamMood + moodGain, 15, 98);
+    return club.teamMood - prevMood;
+  };
+
+  const homeMoodDelta = applyFriendlyPractice(home, homeGoals, awayGoals);
+  const awayMoodDelta = applyFriendlyPractice(away, awayGoals, homeGoals);
+  events.sort((a, b) => a.minute - b.minute);
+
+  const isHome = home.id === userClub.id;
+  const opp = isHome ? away : home;
+
+  // Small gate income for home friendlies
+  const grossRevenue = isHome
+    ? Math.round(attendance * (userLeague.isAmateur ? 3.0 : 8.0))
+    : 0;
+  const matchCosts = isHome ? Math.round(grossRevenue * 0.25 + 35) : 25;
+  const netIncome = grossRevenue - matchCosts;
+  userClub.cash = Math.max(0, userClub.cash + netIncome);
+  state.seasonNetIncome += netIncome;
+
+  const report: UserMatchReport = {
+    fixtureId: friendly.id,
+    matchday: friendly.week,
+    competitionName: 'Testspiel',
+    isCup: false,
+    isFriendly: true,
+    homeClubId: home.id,
+    awayClubId: away.id,
+    homeGoals,
+    awayGoals,
+    attendance,
+    grossRevenue,
+    matchCosts,
+    netIncome,
+    moodDelta: isHome ? homeMoodDelta : awayMoodDelta,
+    events,
+  };
+
+  addNews(
+    state,
+    `Testspiel: ${home.shortName} ${homeGoals}:${awayGoals} ${away.shortName}`,
+    `Vor ${attendance.toLocaleString('de-DE')} Zuschauern sammelt ${userClub.name} gegen ${opp.name} wertvolle Spielpraxis.`,
+    'match',
+  );
+
+  return report;
+}
+
+export function setTrainingFocus(state: GameState, focus: TrainingFocus): GameState {
+  const next = cloneState(state);
+  next.trainingFocus = focus;
+  return next;
+}
+
+export function getAvailableFriendlyOpponents(state: GameState): Club[] {
+  const userClub = state.clubs[state.userClubId];
+  if (!userClub) return [];
+  const userTier = state.leagues[userClub.leagueId]?.tier ?? 8;
+
+  const candidates = Object.values(state.clubs).filter((c) => {
+    if (c.id === userClub.id) return false;
+    const t = state.leagues[c.leagueId]?.tier ?? 8;
+    return Math.abs(t - userTier) <= 2;
+  });
+
+  return candidates.sort((a, b) => {
+    const aDiffLeague = a.leagueId !== userClub.leagueId ? 0 : 1;
+    const bDiffLeague = b.leagueId !== userClub.leagueId ? 0 : 1;
+    if (aDiffLeague !== bDiffLeague) return aDiffLeague - bDiffLeague;
+    return a.name.localeCompare(b.name, 'de');
+  });
+}
+
+export function scheduleFriendly(
+  state: GameState,
+  week: number,
+  opponentClubId?: string,
+): { state: GameState; error?: string; message?: string } {
+  if (state.phase === 'season_end') {
+    return { state, error: 'Die Saison ist bereits beendet.' };
+  }
+  const targetWeek = Math.floor(week);
+  if (targetWeek < state.currentWeek || targetWeek > 51) {
+    return {
+      state,
+      error: `Testspiele können nur zwischen Woche ${state.currentWeek} und Woche 51 angesetzt werden.`,
+    };
+  }
+
+  const hasLeagueMd = Object.values(state.matchdayWeeks ?? {}).includes(targetWeek);
+  const hasCupRound = Object.values(state.cupRoundWeeks ?? {}).includes(targetWeek);
+  const hasFriendly = (state.scheduledFriendlies ?? []).some(
+    (f) => f.week === targetWeek && !f.played,
+  );
+
+  if (hasLeagueMd || hasCupRound || hasFriendly) {
+    return {
+      state,
+      error: 'In dieser Woche ist bereits ein Spiel angesetzt.',
+    };
+  }
+
+  const opponents = getAvailableFriendlyOpponents(state);
+  const opponent = opponentClubId
+    ? state.clubs[opponentClubId]
+    : opponents[Math.floor(Math.random() * Math.min(12, opponents.length))];
+
+  if (!opponent || opponent.id === state.userClubId) {
+    return { state, error: 'Kein passender Testspielgegner gefunden.' };
+  }
+
+  const next = cloneState(state);
+  const weekInfo = getWeekInfo(next.season, targetWeek);
+  const friendly: FriendlyFixture = {
+    id: `fr_s${next.season}_w${targetWeek}_${opponent.id}`,
+    week: targetWeek,
+    homeClubId: next.userClubId,
+    awayClubId: opponent.id,
+    homeGoals: null,
+    awayGoals: null,
+    played: false,
+  };
+
+  next.scheduledFriendlies = [...(next.scheduledFriendlies ?? []), friendly].sort(
+    (a, b) => a.week - b.week,
+  );
+
+  addNews(
+    next,
+    `Testspiel vereinbart: vs. ${opponent.name}`,
+    `Für ${weekInfo.weekLabel} wurde ein Heim-Testspiel gegen ${opponent.name} angesetzt.`,
+    'club',
+  );
+
+  return {
+    state: next,
+    message: `Testspiel gegen ${opponent.name} für ${weekInfo.weekLabel} angesetzt.`,
+  };
+}
+
+export function getUpcomingWeekEvents(
+  state: GameState,
+  weeksCount: number,
+): UpcomingWeekEvent[] {
+  const count = Math.max(1, Math.min(TOTAL_SEASON_WEEKS, Math.floor(weeksCount)));
+  const startWeek = Math.max(1, state.currentWeek ?? 1);
+  const endWeek = Math.min(TOTAL_SEASON_WEEKS, startWeek + count - 1);
+
+  const userClub = state.clubs[state.userClubId];
+  const userLeague = userClub ? state.leagues[userClub.leagueId] : undefined;
+
+  const weekToMd = new Map<number, number>();
+  for (const [mdStr, w] of Object.entries(state.matchdayWeeks ?? {})) {
+    weekToMd.set(w, Number(mdStr));
+  }
+  const weekToCup = new Map<number, number>();
+  for (const [rStr, w] of Object.entries(state.cupRoundWeeks ?? {})) {
+    weekToCup.set(w, Number(rStr));
+  }
+
+  const events: UpcomingWeekEvent[] = [];
+
+  for (let w = startWeek; w <= endWeek; w++) {
+    const info = getWeekInfo(state.season, w);
+    let addedForWeek = false;
+
+    const md = weekToMd.get(w);
+    if (md !== undefined && userLeague && userClub) {
+      const fx = userLeague.fixtures.find(
+        (f) =>
+          f.matchday === md &&
+          (f.homeClubId === userClub.id || f.awayClubId === userClub.id),
+      );
+      if (fx) {
+        const isHome = fx.homeClubId === userClub.id;
+        const oppId = isHome ? fx.awayClubId : fx.homeClubId;
+        const opp = state.clubs[oppId];
+        events.push({
+          week: w,
+          weekLabel: info.weekLabel,
+          phaseLabel: info.phaseLabel,
+          type: 'league',
+          title: `${md}. Spieltag · ${userLeague.shortName}`,
+          detail: `${isHome ? 'Heim' : 'Auswärts'} vs. ${opp?.name ?? oppId}`,
+          opponentClubId: oppId,
+          opponentName: opp?.name ?? oppId,
+          isHome,
+          matchday: md,
+        });
+        addedForWeek = true;
+      }
+    }
+
+    const cupRound = weekToCup.get(w);
+    if (cupRound !== undefined && state.cup.winnerClubId === null && userClub) {
+      const roundName = CUP_ROUND_NAMES[cupRound] ?? `Runde ${cupRound}`;
+      const userCupFx = state.cup.fixtures.find(
+        (f) =>
+          !f.played &&
+          f.cupRoundName === roundName &&
+          (f.homeClubId === userClub.id || f.awayClubId === userClub.id),
+      );
+      if (userCupFx) {
+        const isHome = userCupFx.homeClubId === userClub.id;
+        const oppId = isHome ? userCupFx.awayClubId : userCupFx.homeClubId;
+        const opp = state.clubs[oppId];
+        events.push({
+          week: w,
+          weekLabel: info.weekLabel,
+          phaseLabel: info.phaseLabel,
+          type: 'cup',
+          title: `${state.cup.name} · ${roundName}`,
+          detail: `${isHome ? 'Heim' : 'Auswärts'} vs. ${opp?.name ?? oppId}`,
+          opponentClubId: oppId,
+          opponentName: opp?.name ?? oppId,
+          isHome,
+          cupRound,
+        });
+        addedForWeek = true;
+      } else if (cupRound > state.cup.currentRound) {
+        const userStillInCup = state.cup.fixtures.some(
+          (f) =>
+            !f.played &&
+            (f.homeClubId === userClub.id || f.awayClubId === userClub.id),
+        );
+        if (userStillInCup) {
+          events.push({
+            week: w,
+            weekLabel: info.weekLabel,
+            phaseLabel: info.phaseLabel,
+            type: 'cup',
+            title: `${state.cup.name} · ${roundName}`,
+            detail: 'Möglicher Pokaltermin bei Weiterkommen',
+            cupRound,
+          });
+          addedForWeek = true;
+        }
+      }
+    }
+
+    const friendlies = (state.scheduledFriendlies ?? []).filter(
+      (f) => !f.played && f.week === w,
+    );
+    for (const fr of friendlies) {
+      const isHome = fr.homeClubId === userClub?.id;
+      const oppId = isHome ? fr.awayClubId : fr.homeClubId;
+      const opp = state.clubs[oppId];
+      events.push({
+        week: w,
+        weekLabel: info.weekLabel,
+        phaseLabel: info.phaseLabel,
+        type: 'friendly',
+        title: 'Testspiel',
+        detail: `${isHome ? 'Heim' : 'Auswärts'} vs. ${opp?.name ?? oppId}`,
+        opponentClubId: oppId,
+        opponentName: opp?.name ?? oppId,
+        isHome,
+      });
+      addedForWeek = true;
+    }
+
+    if (w === SUMMER_WINDOW_START_WEEK) {
+      events.push({
+        week: w,
+        weekLabel: info.weekLabel,
+        phaseLabel: info.phaseLabel,
+        type: 'transfer_open',
+        title: 'Wechselperiode I öffnet',
+        detail: 'Sommer-Transferfenster (01. Jul – 31. Aug)',
+      });
+      addedForWeek = true;
+    } else if (w === SUMMER_WINDOW_END_WEEK) {
+      events.push({
+        week: w,
+        weekLabel: info.weekLabel,
+        phaseLabel: info.phaseLabel,
+        type: 'transfer_close',
+        title: 'Wechselperiode I schließt',
+        detail: 'Letzte Woche für sofortige Sommer-Transfers',
+      });
+      addedForWeek = true;
+    } else if (w === WINTER_WINDOW_START_WEEK) {
+      events.push({
+        week: w,
+        weekLabel: info.weekLabel,
+        phaseLabel: info.phaseLabel,
+        type: 'transfer_open',
+        title: 'Wechselperiode II öffnet',
+        detail: 'Winter-Transferfenster (01. Jan – 31. Jan)',
+      });
+      addedForWeek = true;
+    } else if (w === WINTER_WINDOW_END_WEEK) {
+      events.push({
+        week: w,
+        weekLabel: info.weekLabel,
+        phaseLabel: info.phaseLabel,
+        type: 'transfer_close',
+        title: 'Wechselperiode II schließt',
+        detail: 'Letzte Woche für sofortige Winter-Transfers',
+      });
+      addedForWeek = true;
+    }
+
+    if (!addedForWeek) {
+      events.push({
+        week: w,
+        weekLabel: info.weekLabel,
+        phaseLabel: info.phaseLabel,
+        type: 'break',
+        title: 'Trainingswoche',
+        detail: info.phaseLabel,
+      });
+    }
+  }
+
+  return events;
+}
+
+export function advanceWeek(state: GameState): GameState {
   if (state.phase === 'season_end') {
     return state;
   }
 
   const next = cloneState(state);
-  const currentMd = next.matchday;
+  const currentWeek = next.currentWeek ?? 1;
+  const weekInfo = getWeekInfo(next.season, currentWeek);
   const userClub = next.clubs[next.userClubId];
   const userLeague = next.leagues[userClub.leagueId];
 
-  // Clear previous matchday's mood event
+  // Clear single-week mood event holders
   next.lastMoodEvent = null;
   next.recentMoodEvents = [];
 
-  // Simulate all unplayed league fixtures for current matchday
-  for (const leagueId of next.leagueOrder) {
-    const league = next.leagues[leagueId];
-    const mdFixtures = league.fixtures.filter(
-      (f) => !f.played && f.matchday === currentMd,
-    );
+  const matchReports: UserMatchReport[] = [];
+  const moodEvents: MoodEvent[] = [];
+  const transferArrivals: string[] = [];
+  const newTrialists: string[] = [];
+  const notes: string[] = [];
 
-    for (const fx of mdFixtures) {
-      const home = next.clubs[fx.homeClubId];
-      const away = next.clubs[fx.awayClubId];
-      if (!home || !away) continue;
+  // a) Execute pending transfers when a transfer window opens
+  if (currentWeek === SUMMER_WINDOW_START_WEEK) {
+    const arrived = processPendingTransfersForWindow(next, 'summer');
+    transferArrivals.push(...arrived);
+  } else if (currentWeek === WINTER_WINDOW_START_WEEK) {
+    notes.push('Wechselperiode II (Winter) ist jetzt geöffnet!');
+    const arrived = processPendingTransfersForWindow(next, 'winter');
+    transferArrivals.push(...arrived);
+  } else if (currentWeek === SUMMER_WINDOW_END_WEEK) {
+    notes.push('Letzte Woche der Wechselperiode I (Sommer).');
+  } else if (currentWeek === WINTER_WINDOW_END_WEEK) {
+    notes.push('Letzte Woche der Wechselperiode II (Winter).');
+  }
 
-      const involvesUser = home.id === userClub.id || away.id === userClub.id;
-      const { homeGoals, awayGoals, attendance, homeMoodDelta, awayMoodDelta, events } =
-        simulateSingleMatch(fx, home, away, league.tier, false, league, involvesUser);
-      updateLeagueStandings(league, next.clubs, home.id, away.id, homeGoals, awayGoals);
+  // b) Run weekly training, injury healing & training injury roll
+  const trainingReport = runWeeklyTraining(next, currentWeek);
 
-      if (involvesUser) {
-        const isHome = home.id === userClub.id;
-        const finances = applyUserMatchdayFinances(userClub, league, isHome, attendance);
-        const { grossRevenue, matchCosts, netIncome } = finances;
+  // c & d) Simulate any scheduled league matchday for this week
+  const scheduledMdEntry = Object.entries(next.matchdayWeeks ?? {}).find(
+    ([, w]) => w === currentWeek,
+  );
+  if (scheduledMdEntry) {
+    const md = Number(scheduledMdEntry[0]);
+    for (const leagueId of next.leagueOrder) {
+      const league = next.leagues[leagueId];
+      const mdFixtures = league.fixtures.filter(
+        (f) => !f.played && f.matchday === md,
+      );
 
-        if (isHome) {
-          next.seasonAttendanceTotal += attendance;
-          next.seasonHomeMatches += 1;
+      for (const fx of mdFixtures) {
+        const home = next.clubs[fx.homeClubId];
+        const away = next.clubs[fx.awayClubId];
+        if (!home || !away) continue;
+
+        const involvesUser = home.id === userClub.id || away.id === userClub.id;
+        const { homeGoals, awayGoals, attendance, homeMoodDelta, awayMoodDelta, events } =
+          simulateSingleMatch(fx, home, away, league.tier, false, league, involvesUser);
+        updateLeagueStandings(league, next.clubs, home.id, away.id, homeGoals, awayGoals);
+
+        if (involvesUser) {
+          const isHome = home.id === userClub.id;
+          const finances = applyUserMatchdayFinances(userClub, league, isHome, attendance);
+          const { grossRevenue, matchCosts, netIncome } = finances;
+
+          if (isHome) {
+            next.seasonAttendanceTotal += attendance;
+            next.seasonHomeMatches += 1;
+          }
+          next.seasonNetIncome += netIncome;
+
+          const report: UserMatchReport = {
+            fixtureId: fx.id,
+            matchday: md,
+            competitionName: league.name,
+            isCup: false,
+            homeClubId: home.id,
+            awayClubId: away.id,
+            homeGoals,
+            awayGoals,
+            attendance,
+            grossRevenue,
+            matchCosts,
+            netIncome,
+            moodDelta: isHome ? homeMoodDelta : awayMoodDelta,
+            events,
+          };
+          next.lastUserMatchReport = report;
+          matchReports.push(report);
+
+          const userGoals = isHome ? homeGoals : awayGoals;
+          const oppGoals = isHome ? awayGoals : homeGoals;
+          const opp = isHome ? away : home;
+
+          const outcomeLabel =
+            userGoals > oppGoals
+              ? 'Heimsieg'
+              : userGoals < oppGoals
+                ? 'Niederlage'
+                : 'Remis';
+          const prefix =
+            userGoals > oppGoals && !isHome ? 'Auswärtssieg' : outcomeLabel;
+
+          const cashNote =
+            netIncome >= 0
+              ? `+${netIncome.toLocaleString('de-DE')} € in der Vereinskasse`
+              : `${netIncome.toLocaleString('de-DE')} € Saldo`;
+
+          addNews(
+            next,
+            `${prefix}: ${home.shortName} ${homeGoals}:${awayGoals} ${away.shortName}`,
+            `${md}. Spieltag der ${league.name} gegen ${opp.name} (${attendance.toLocaleString('de-DE')} Zuschauer, ${cashNote}).`,
+            'match',
+          );
         }
-        next.seasonNetIncome += netIncome;
+      }
+    }
 
-        next.lastUserMatchReport = {
-          fixtureId: fx.id,
-          matchday: currentMd,
-          competitionName: league.name,
-          isCup: false,
-          homeClubId: home.id,
-          awayClubId: away.id,
-          homeGoals,
-          awayGoals,
-          attendance,
-          grossRevenue,
-          matchCosts,
-          netIncome,
-          moodDelta: isHome ? homeMoodDelta : awayMoodDelta,
-          events,
-        };
+    // Advance matchday counter & youth academy on league matchdays
+    next.matchday = Math.min(next.maxMatchdays + 1, md + 1);
+    simulateYouthMatchday(next, md);
+  }
 
-        const userGoals = isHome ? homeGoals : awayGoals;
-        const oppGoals = isHome ? awayGoals : homeGoals;
-        const opp = isHome ? away : home;
+  // Simulate scheduled Bavarian Cup round for this week
+  const cupReport = simulateCupRoundIfScheduled(next, currentWeek);
+  if (cupReport) {
+    matchReports.push(cupReport);
+  }
 
-        const outcomeLabel =
-          userGoals > oppGoals
-            ? 'Heimsieg'
-            : userGoals < oppGoals
-              ? 'Niederlage'
-              : 'Remis';
-        const prefix =
-          userGoals > oppGoals && !isHome
-            ? 'Auswärtssieg'
-            : outcomeLabel;
-
-        const cashNote =
-          netIncome >= 0
-            ? `+${netIncome.toLocaleString('de-DE')} € in der Vereinskasse`
-            : `${netIncome.toLocaleString('de-DE')} € Saldo`;
-
-        addNews(
-          next,
-          `${prefix}: ${home.shortName} ${homeGoals}:${awayGoals} ${away.shortName}`,
-          `${currentMd}. Spieltag der ${league.name} gegen ${opp.name} (${attendance.toLocaleString('de-DE')} Zuschauer, ${cashNote}).`,
-          'match',
-        );
+  // Simulate any scheduled friendlies for this week
+  const weekFriendlies = (next.scheduledFriendlies ?? []).filter(
+    (f) => !f.played && f.week === currentWeek,
+  );
+  for (const fr of weekFriendlies) {
+    const frReport = simulateFriendlyMatch(next, fr);
+    if (frReport) {
+      matchReports.push(frReport);
+      if (matchReports.length === 1) {
+        next.lastUserMatchReport = frReport;
       }
     }
   }
 
-  // Simulate scheduled Bavarian Cup round
-  simulateCupRoundIfScheduled(next, currentMd);
+  // e) Trigger personality-driven mood event
+  const moodEv = maybeTriggerMoodEvent(next, next.matchday);
+  if (moodEv) {
+    moodEvents.push(moodEv);
+  }
 
-  // Simulate youth academy leagues (U15–U19) and resolve scouting
-  simulateYouthMatchday(next, currentMd);
+  // Expire old trialists and spawn fresh ones every 4 weeks
+  next.trialists = next.trialists.filter((t) => t.expiresMatchday >= currentWeek);
 
-  // Trigger personality-driven mood event (~45% chance, guaranteed after 2 dry matchdays)
-  maybeTriggerMoodEvent(next, currentMd);
-
-  // Expire old trialists and generate fresh ones every 3 matchdays
-  next.trialists = next.trialists.filter((t) => t.expiresMatchday >= currentMd);
-
-  if (currentMd % 3 === 0) {
+  if (currentWeek % 4 === 0) {
     const avgFac =
       userLeague.clubIds.reduce(
         (sum, cid) => sum + getFacilityScore(next.clubs[cid].facilities),
@@ -1017,37 +1816,48 @@ export function advanceMatchday(state: GameState): GameState {
       ) / Math.max(1, userLeague.clubIds.length);
 
     const myFac = getFacilityScore(userClub.facilities);
-    const count =
-      userClub.teamMood >= 70 || myFac >= avgFac + 0.3 ? 2 : 1;
+    const count = userClub.teamMood >= 70 || myFac >= avgFac + 0.3 ? 2 : 1;
 
-    const addedNames: string[] = [];
     for (let i = 0; i < count; i++) {
       if (next.trialists.length >= 4) break;
       const offer = generateTrialistOffer(
         userClub,
         userLeague,
         next.season,
-        currentMd,
+        currentWeek,
         avgFac,
       );
+      offer.expiresMatchday = currentWeek + 4;
       next.trialists.push(offer);
-      addedNames.push(`${offer.player.name} (${offer.player.position})`);
+      newTrialists.push(`${offer.player.name} (${offer.player.position})`);
     }
 
-    if (addedNames.length > 0) {
+    if (newTrialists.length > 0) {
       addNews(
         next,
         'Neue Gastspieler beim Probetraining',
-        `${addedNames.join(' und ')} möchten sich diese Woche am ${userClub.stadiumName} empfehlen.`,
+        `${newTrialists.join(' und ')} möchten sich diese Woche am ${userClub.stadiumName} empfehlen.`,
         'recruiting',
       );
     }
   }
 
-  next.matchday = currentMd + 1;
+  // f) Build WeeklySummary and advance week counter
+  const summary: WeeklySummary = {
+    week: currentWeek,
+    weekLabel: weekInfo.weekLabel,
+    phaseLabel: weekInfo.phaseLabel,
+    training: trainingReport,
+    matchReports,
+    moodEvents,
+    transferArrivals,
+    newTrialists,
+    notes,
+  };
+  next.lastWeekSummaries = [summary];
 
-  const userHasRemaining = userLeague.fixtures.some((f) => !f.played);
-  if (!userHasRemaining || next.matchday > next.maxMatchdays) {
+  if (currentWeek >= TOTAL_SEASON_WEEKS) {
+    next.currentWeek = TOTAL_SEASON_WEEKS;
     next.phase = 'season_end';
     const pos =
       userLeague.standings.findIndex((s) => s.clubId === userClub.id) + 1;
@@ -1058,34 +1868,51 @@ export function advanceMatchday(state: GameState): GameState {
       `${userClub.name} schließt Saison ${next.season} auf Platz ${pos} mit ${pts} Punkten ab. Zeit für den Saisonabschluss!`,
       'league',
     );
+  } else {
+    next.currentWeek = currentWeek + 1;
   }
 
   return next;
 }
 
-export function advanceMultipleMatchdays(state: GameState, count: number): GameState {
+export function advanceMultipleWeeks(state: GameState, count: number): GameState {
   let current = state;
   const steps = Math.max(1, Math.floor(count));
+  const collectedSummaries: WeeklySummary[] = [];
   const collectedMoodEvents: MoodEvent[] = [];
 
   for (let i = 0; i < steps; i++) {
     if (current.phase === 'season_end') break;
-    current = advanceMatchday(current);
+    current = advanceWeek(current);
+    if (current.lastWeekSummaries.length > 0) {
+      collectedSummaries.push(...current.lastWeekSummaries);
+    }
     if (current.lastMoodEvent) {
       collectedMoodEvents.push(current.lastMoodEvent);
     }
   }
 
-  if (collectedMoodEvents.length > 0) {
-    const newestFirst = [...collectedMoodEvents].reverse();
-    current = {
-      ...current,
-      recentMoodEvents: newestFirst,
-      lastMoodEvent: newestFirst[0],
-    };
-  }
+  const nextMoodEvents =
+    collectedMoodEvents.length > 0
+      ? [...collectedMoodEvents].reverse()
+      : current.recentMoodEvents;
 
-  return current;
+  return {
+    ...current,
+    lastWeekSummaries: collectedSummaries,
+    recentMoodEvents: nextMoodEvents,
+    lastMoodEvent: nextMoodEvents[0] ?? current.lastMoodEvent,
+  };
+}
+
+/** @deprecated Use advanceWeek instead. */
+export function advanceMatchday(state: GameState): GameState {
+  return advanceWeek(state);
+}
+
+/** @deprecated Use advanceMultipleWeeks instead. */
+export function advanceMultipleMatchdays(state: GameState, count: number): GameState {
+  return advanceMultipleWeeks(state, count);
 }
 
 function finishRemainingFixturesAndCup(state: GameState): void {
@@ -1112,9 +1939,11 @@ function finishRemainingFixturesAndCup(state: GameState): void {
   // Finish any remaining cup rounds if the cup hasn't ended yet
   let guard = 0;
   while (state.cup.winnerClubId === null && guard < 6) {
-    const md = CUP_ROUND_MATCHDAYS[state.cup.currentRound];
-    if (md === undefined) break;
-    simulateCupRoundIfScheduled(state, md);
+    const cupWeek =
+      state.cupRoundWeeks?.[state.cup.currentRound] ??
+      CUP_ROUND_DEFAULT_WEEKS[state.cup.currentRound] ??
+      50;
+    simulateCupRoundIfScheduled(state, cupWeek, true);
     guard += 1;
   }
 }
@@ -1335,6 +2164,7 @@ function progressSquadsForNewSeason(state: GameState, newSeason: number): void {
     const tier = state.leagues[club.leagueId]?.tier ?? 8;
     const trainingBonus =
       (club.facilities.trainingGear + club.facilities.youthPitch) / 20; // 0.1 .. 1.0
+    const clubMatchesPlayed = getClubMatchesPlayed(state, club);
 
     const nextPlayers: Player[] = [];
 
@@ -1352,9 +2182,9 @@ function progressSquadsForNewSeason(state: GameState, newSeason: number): void {
         continue;
       }
 
-      // Develop young players toward truePotential
+      // Develop young players toward truePotential scaled by actual playing time
       if (p.age <= 25 && p.rating < p.truePotential) {
-        const playedFactor = p.appearances >= 12 ? 1.0 : p.appearances >= 5 ? 0.65 : 0.35;
+        const playedFactor = getPlayingTimeDevelopmentFactor(p, clubMatchesPlayed);
         const maxGain = p.age <= 21 ? 4 : 2;
         const rawGain = Math.round((Math.random() * maxGain + trainingBonus * 1.6) * playedFactor);
         p.rating = clamp(p.rating + Math.max(0, rawGain), 10, p.truePotential);
@@ -1365,7 +2195,7 @@ function progressSquadsForNewSeason(state: GameState, newSeason: number): void {
         p.rating = clamp(p.rating - drop, 10, 99);
       }
 
-      // Reset season stats
+      // Reset season stats & heal injuries over the summer break
       p.appearances = 0;
       p.starts = 0;
       p.minutesPlayed = 0;
@@ -1375,6 +2205,8 @@ function progressSquadsForNewSeason(state: GameState, newSeason: number): void {
       p.redCards = 0;
       p.form = randInt(58, 78);
       p.isTrialist = undefined;
+      p.injuredWeeks = 0;
+      p.injuryName = undefined;
 
       nextPlayers.push(p);
     }
@@ -1440,10 +2272,22 @@ export function startNextSeason(state: GameState): GameState {
     lg.standings = createInitialStandings(lg.clubIds);
   }
 
+  next.currentWeek = 1;
   next.matchday = 1;
   next.maxMatchdays = (newLeague.clubIds.length - 1) * 2;
+  const schedule = getSeasonScheduleMap(next.maxMatchdays);
+  next.matchdayWeeks = schedule.matchdayWeeks;
+  next.cupRoundWeeks = schedule.cupRoundWeeks;
+  next.scheduledFriendlies = generateSeasonalFriendlies(
+    next.clubs,
+    next.leagues,
+    next.userClubId,
+    newSeason,
+  );
+  next.lastWeekSummaries = [];
   next.phase = 'in_season';
   next.talkedPlayerIds = {};
+  next.lastTeamEventMatchday = undefined;
   next.lastUserMatchReport = null;
   next.lastMoodEvent = null;
   next.recentMoodEvents = [];
@@ -1451,6 +2295,9 @@ export function startNextSeason(state: GameState): GameState {
   next.seasonAttendanceTotal = 0;
   next.seasonHomeMatches = 0;
   next.seasonNetIncome = 0;
+
+  // Process any pending summer transfers right as Wechselperiode I opens on July 1
+  processPendingTransfersForWindow(next, 'summer');
 
   // Fresh Bavarian Cup
   next.cup = createCupCompetition(next.clubs, next.leagues, next.userClubId, newSeason);
@@ -1466,6 +2313,9 @@ export function startNextSeason(state: GameState): GameState {
     generateTrialistOffer(userClub, newLeague, newSeason, 1, avgFac),
     generateTrialistOffer(userClub, newLeague, newSeason, 1, avgFac),
   ];
+  for (const t of next.trialists) {
+    t.expiresMatchday = 5;
+  }
 
   if (promoted) {
     addNews(

@@ -11,6 +11,15 @@ export type PlayerPersonality =
   | 'Lokalpatriot'
   | 'Trainingsweltmeister';
 
+export type TrainingFocus = 'balanced' | 'technique' | 'fitness' | 'teamspirit';
+
+export type SeasonPhase =
+  | 'summer_prep'
+  | 'hinrunde'
+  | 'winter_break'
+  | 'rueckrunde'
+  | 'season_end';
+
 export interface Player {
   id: string;
   name: string;
@@ -33,6 +42,9 @@ export interface Player {
   playingTimeRole: PlayingTimeRole;
   joinedSeason: number;
   isTrialist?: boolean;
+  injuredWeeks?: number;
+  injuryName?: string;
+  trainingProgress?: number;
 }
 
 export interface Facilities {
@@ -94,6 +106,7 @@ export interface UserMatchReport {
   matchday: number;
   competitionName: string;
   isCup: boolean;
+  isFriendly?: boolean;
   homeClubId: string;
   awayClubId: string;
   homeGoals: number;
@@ -285,9 +298,81 @@ export interface SeasonSummary {
   cupResult: string;
 }
 
+export interface PendingTransfer {
+  id: string;
+  playerId: string;
+  playerName: string;
+  position: Position;
+  rating: number;
+  age: number;
+  fromClubId: string;
+  fromClubName: string;
+  targetWindow: 'summer' | 'winter';
+  agreedWeek: number;
+}
+
+export interface FriendlyFixture {
+  id: string;
+  week: number;
+  homeClubId: string;
+  awayClubId: string;
+  homeGoals: number | null;
+  awayGoals: number | null;
+  played: boolean;
+  attendance?: number;
+}
+
+export interface WeeklyTrainingReport {
+  week: number;
+  focus: TrainingFocus;
+  moodDelta: number;
+  formAvgDelta: number;
+  developedPlayers: {
+    playerId: string;
+    playerName: string;
+    oldRating: number;
+    newRating: number;
+    isWonderkid: boolean;
+  }[];
+  injuries: {
+    playerId: string;
+    playerName: string;
+    injuryName: string;
+    weeks: number;
+  }[];
+  recoveredPlayers: string[];
+}
+
+export interface WeeklySummary {
+  week: number;
+  weekLabel: string;
+  phaseLabel: string;
+  training: WeeklyTrainingReport;
+  matchReports: UserMatchReport[];
+  moodEvents: MoodEvent[];
+  transferArrivals: string[];
+  newTrialists: string[];
+  notes: string[];
+}
+
+export interface UpcomingWeekEvent {
+  week: number;
+  weekLabel: string;
+  phaseLabel: string;
+  type: 'league' | 'cup' | 'friendly' | 'transfer_open' | 'transfer_close' | 'break';
+  title: string;
+  detail: string;
+  opponentClubId?: string;
+  opponentName?: string;
+  isHome?: boolean;
+  matchday?: number;
+  cupRound?: number;
+}
+
 export interface GameState {
   version: number;
   season: number;
+  currentWeek: number; // 1..52
   matchday: number;
   maxMatchdays: number;
   phase: 'in_season' | 'season_end';
@@ -298,6 +383,12 @@ export interface GameState {
   clubs: Record<string, Club>;
   trialists: TrialistOffer[];
   talkedPlayerIds: Record<string, number>; // playerId -> matchday of last talk
+  trainingFocus: TrainingFocus;
+  pendingTransfers: PendingTransfer[];
+  scheduledFriendlies: FriendlyFixture[];
+  lastWeekSummaries: WeeklySummary[];
+  matchdayWeeks: Record<number, number>; // matchday -> week
+  cupRoundWeeks: Record<number, number>; // cupRound -> week
   cup: CupCompetition;
   news: NewsItem[];
   history: SeasonSummary[];

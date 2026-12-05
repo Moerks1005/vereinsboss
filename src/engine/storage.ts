@@ -1,19 +1,32 @@
 import type {
   Club,
   DataPackExport,
+  FriendlyFixture,
   GameState,
   League,
   MoodEvent,
+  PendingTransfer,
   Player,
+  TrainingFocus,
   TrialistOffer,
+  WeeklySummary,
   YouthAcademyState,
-} from './types';
+} from './types.ts';
+import { clampWeek, getSeasonScheduleMap } from './calendar.ts';
+import { generateSeasonalFriendlies } from './generator.ts';
 import {
   createInitialYouthAcademy,
   YOUTH_AGE_GROUPS,
-} from './youthAcademy';
+} from './youthAcademy.ts';
 
 const SAVE_STORAGE_KEY = 'vereinsboss_save_v1';
+
+const VALID_TRAINING_FOCUSES: readonly TrainingFocus[] = [
+  'balanced',
+  'technique',
+  'fitness',
+  'teamspirit',
+];
 
 function migratePlayer(player: Player): Player {
   return {
@@ -25,6 +38,14 @@ function migratePlayer(player: Player): Player {
     yellowCards:
       typeof player.yellowCards === 'number' ? player.yellowCards : 0,
     redCards: typeof player.redCards === 'number' ? player.redCards : 0,
+    injuredWeeks:
+      typeof player.injuredWeeks === 'number' ? Math.max(0, player.injuredWeeks) : 0,
+    injuryName:
+      typeof player.injuredWeeks === 'number' && player.injuredWeeks > 0
+        ? player.injuryName
+        : undefined,
+    trainingProgress:
+      typeof player.trainingProgress === 'number' ? player.trainingProgress : 0,
   };
 }
 
@@ -58,6 +79,13 @@ function isValidYouthAcademy(raw: unknown): raw is YouthAcademyState {
     }
   }
   return true;
+}
+
+function isValidRecordNumberMap(raw: unknown): raw is Record<number, number> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const entries = Object.entries(raw as Record<string, unknown>);
+  if (entries.length === 0) return false;
+  return entries.every(([, v]) => typeof v === 'number' && Number.isFinite(v));
 }
 
 function migrateGameState(rawState: GameState): GameState {
@@ -128,10 +156,112 @@ function migrateGameState(rawState: GameState): GameState {
     );
   }
 
+  // Migrate v0.3.0 (matchday-only) -> v0.3.1 (52-week calendar)
+  const maxMatchdays =
+    typeof rawState.maxMatchdays === 'number' && rawState.maxMatchdays >= 2
+      ? rawState.maxMatchdays
+      : userLeague
+        ? Math.max(2, (userLeague.clubIds.length - 1) * 2)
+        : 26;
+  const schedule = getSeasonScheduleMap(maxMatchdays);
+
+  const matchdayWeeks: Record<number, number> = isValidRecordNumberMap(
+    rawState.matchdayWeeks,
+  )
+    ? rawState.matchdayWeeks
+    : schedule.matchdayWeeks;
+
+  const cupRoundWeeks: Record<number, number> = isValidRecordNumberMap(
+    rawState.cupRoundWeeks,
+  )
+    ? rawState.cupRoundWeeks
+    : schedule.cupRoundWeeks;
+
+  const isLegacyMatchdaySave =
+    typeof rawState.currentWeek !== 'number' ||
+    !Number.isFinite(rawState.currentWeek) ||
+    rawState.currentWeek < 1 ||
+    rawState.currentWeek > 52;
+
+  const legacyMd = typeof rawState.matchday === 'number' ? rawState.matchday : 1;
+
+  let currentWeek: number;
+  if (!isLegacyMatchdaySave) {
+    currentWeek = clampWeek(rawState.currentWeek);
+  } else if (rawState.phase === 'season_end') {
+    currentWeek = 52;
+  } else if (legacyMd <= 1) {
+    currentWeek = 1;
+  } else if (legacyMd > maxMatchdays) {
+    currentWeek = 52;
+  } else {
+    currentWeek = clampWeek(matchdayWeeks[legacyMd] ?? 6);
+  }
+
+  const finalTrialists: TrialistOffer[] = isLegacyMatchdaySave
+    ? migratedTrialists.map((offer) => ({
+        ...offer,
+        expiresMatchday: Math.min(
+          52,
+          currentWeek + Math.max(1, offer.expiresMatchday - legacyMd),
+        ),
+      }))
+    : migratedTrialists;
+
+  const finalTalkedPlayerIds: Record<string, number> = isLegacyMatchdaySave
+    ? {}
+    : rawState.talkedPlayerIds && typeof rawState.talkedPlayerIds === 'object'
+      ? rawState.talkedPlayerIds
+      : {};
+
+  const finalLastTeamEventMatchday: number | undefined = isLegacyMatchdaySave
+    ? undefined
+    : rawState.lastTeamEventMatchday;
+
+  const trainingFocus: TrainingFocus = VALID_TRAINING_FOCUSES.includes(
+    rawState.trainingFocus,
+  )
+    ? rawState.trainingFocus
+    : 'balanced';
+
+  const pendingTransfers: PendingTransfer[] = Array.isArray(
+    rawState.pendingTransfers,
+  )
+    ? rawState.pendingTransfers
+    : [];
+
+  const scheduledFriendlies: FriendlyFixture[] = Array.isArray(
+    rawState.scheduledFriendlies,
+  )
+    ? rawState.scheduledFriendlies
+    : generateSeasonalFriendlies(
+        migratedClubs,
+        rawState.leagues,
+        rawState.userClubId,
+        rawState.season ?? 1,
+      ).filter((f) => f.week >= currentWeek);
+
+  const lastWeekSummaries: WeeklySummary[] = Array.isArray(
+    rawState.lastWeekSummaries,
+  )
+    ? rawState.lastWeekSummaries
+    : [];
+
   return {
     ...rawState,
+    version: Math.max(2, rawState.version ?? 1),
+    currentWeek,
+    maxMatchdays,
+    trainingFocus,
+    pendingTransfers,
+    scheduledFriendlies,
+    lastWeekSummaries,
+    matchdayWeeks,
+    cupRoundWeeks,
     clubs: migratedClubs,
-    trialists: migratedTrialists,
+    trialists: finalTrialists,
+    talkedPlayerIds: finalTalkedPlayerIds,
+    lastTeamEventMatchday: finalLastTeamEventMatchday,
     lastUserMatchReport: rawState.lastUserMatchReport ?? null,
     lastMoodEvent: migratedLastMoodEvent,
     recentMoodEvents: migratedRecentMoodEvents,

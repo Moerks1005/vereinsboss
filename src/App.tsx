@@ -9,19 +9,24 @@ import {
   UserPlus,
   Users,
 } from 'lucide-react';
+import './App.css';
 import type {
   DataPackExport,
   FacilityKey,
   GameState,
   NewGameConfig,
   RecruitTalkResult,
+  TrainingFocus,
   YouthAgeGroup,
   YouthScoutFocus,
 } from './engine/types';
+import { getWeekInfo } from './engine/calendar';
 import { createInitialGameState } from './engine/generator';
 import {
-  advanceMatchday,
-  advanceMultipleMatchdays,
+  advanceMultipleWeeks,
+  advanceWeek,
+  scheduleFriendly,
+  setTrainingFocus,
   startNextSeason,
 } from './engine/simulation';
 import {
@@ -50,6 +55,7 @@ import {
 import { ClubCrestFromClub } from './components/ClubCrest';
 import { NewGameWizard } from './components/NewGameWizard';
 import { DashboardView } from './components/DashboardView';
+import { WeeklyReportModal } from './components/WeeklyReportModal';
 import { LeaguesView } from './components/LeaguesView';
 import { SquadView } from './components/SquadView';
 import { YouthAcademyView } from './components/YouthAcademyView';
@@ -103,6 +109,7 @@ export default function App() {
   const [gameState, setGameState] = useState<GameState | null>(initialSavedState);
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [recruitTargetClubId, setRecruitTargetClubId] = useState<string | null>(null);
+  const [showWeeklyReport, setShowWeeklyReport] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(() =>
     initialSavedState
       ? {
@@ -164,6 +171,7 @@ export default function App() {
     (config: NewGameConfig) => {
       const next = createInitialGameState(config);
       setGameState(next);
+      setShowWeeklyReport(false);
       setActiveTab('dashboard');
       const club = next.clubs[next.userClubId];
       const league = next.leagues[club.leagueId];
@@ -174,42 +182,48 @@ export default function App() {
     [showToast],
   );
 
-  const handlePlayMatchday = useCallback(() => {
+  const handleAdvanceWeek = useCallback(() => {
     if (!gameState) return;
-    const next = advanceMatchday(gameState);
+    const next = advanceWeek(gameState);
     setGameState(next);
-    if (next.recentMoodEvents.length > 0) {
-      const ev = next.recentMoodEvents[0];
-      showToast(
-        `Spielertyp-Ereignis (${ev.personality}): ${ev.title} (${ev.effectSummary})`,
-        false,
-        5200,
-      );
+    if (next.lastWeekSummaries.length > 0) {
+      setShowWeeklyReport(true);
     }
-  }, [gameState, showToast]);
+  }, [gameState]);
 
-  const handlePlayMultiple = useCallback(
+  const handleAdvanceMultipleWeeks = useCallback(
     (count: number) => {
       if (!gameState) return;
-      const next = advanceMultipleMatchdays(gameState, count);
+      const next = advanceMultipleWeeks(gameState, count);
       setGameState(next);
-      if (next.recentMoodEvents.length === 1) {
-        const ev = next.recentMoodEvents[0];
-        showToast(
-          `${count} Spieltage · Spielertyp-Ereignis (${ev.personality}): ${ev.title} (${ev.effectSummary})`,
-          false,
-          5400,
-        );
-      } else if (next.recentMoodEvents.length > 1) {
-        const ev = next.recentMoodEvents[0];
-        showToast(
-          `${count} Spieltage · ${next.recentMoodEvents.length} Spielertyp-Ereignisse! Neuestes (${ev.personality}): ${ev.title} (${ev.effectSummary})`,
-          false,
-          5600,
-        );
+      if (next.lastWeekSummaries.length > 0) {
+        setShowWeeklyReport(true);
       } else {
-        showToast(`${count} Spieltage simuliert.`);
+        showToast(`${count} Wochen simuliert.`);
       }
+    },
+    [gameState, showToast],
+  );
+
+  const handleChangeTrainingFocus = useCallback(
+    (focus: TrainingFocus) => {
+      if (!gameState) return;
+      const next = setTrainingFocus(gameState, focus);
+      setGameState(next);
+    },
+    [gameState],
+  );
+
+  const handleScheduleFriendly = useCallback(
+    (week: number, opponentClubId?: string) => {
+      if (!gameState) return;
+      const res = scheduleFriendly(gameState, week, opponentClubId);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(res.message ?? 'Testspiel für diese Woche angesetzt!');
     },
     [gameState, showToast],
   );
@@ -218,6 +232,7 @@ export default function App() {
     if (!gameState) return;
     const next = startNextSeason(gameState);
     setGameState(next);
+    setShowWeeklyReport(false);
     showToast(`Saison ${next.season} gestartet!`);
   }, [gameState, showToast]);
 
@@ -455,6 +470,7 @@ export default function App() {
 
   const userClub = gameState.clubs[gameState.userClubId];
   const userLeague = gameState.leagues[userClub.leagueId];
+  const weekInfo = getWeekInfo(gameState.season, gameState.currentWeek);
   const trialistCount = gameState.trialists.length;
   const youthBadgeCount =
     (gameState.youthAcademy?.scoutedProspects.length ?? 0) +
@@ -519,11 +535,11 @@ export default function App() {
           </nav>
 
           <div className="sidebar__footer tnum">
-            <span>Saison {gameState.season}</span>
+            <span>{weekInfo.seasonLabel}</span>
             <span>
               {gameState.phase === 'season_end'
                 ? 'Saisonende'
-                : `SpT ${gameState.matchday}/${gameState.maxMatchdays}`}
+                : weekInfo.weekLabel}
             </span>
           </div>
         </aside>
@@ -536,16 +552,15 @@ export default function App() {
               <div style={{ minWidth: 0 }}>
                 <div className="mobile-topbar__name">{userClub.name}</div>
                 <div className="mobile-topbar__sub">
-                  {userLeague.name} · {APP_VERSION}
+                  {userLeague.name} · {weekInfo.seasonLabel}
                 </div>
               </div>
             </div>
             <div className="mobile-topbar__right">
-              <span className="mobile-topbar__pill">
-                S{gameState.season} ·{' '}
+              <span className="mobile-topbar__pill tnum">
                 {gameState.phase === 'season_end'
-                  ? 'Ende'
-                  : `SpT ${gameState.matchday}/${gameState.maxMatchdays}`}
+                  ? 'Saisonende'
+                  : `KW ${String(weekInfo.kw).padStart(2, '0')} · ${weekInfo.shortDateRange}`}
               </span>
               <button
                 type="button"
@@ -567,8 +582,11 @@ export default function App() {
               {activeTab === 'dashboard' && (
                 <DashboardView
                   state={gameState}
-                  onPlayMatchday={handlePlayMatchday}
-                  onPlayMultiple={handlePlayMultiple}
+                  onAdvanceWeek={handleAdvanceWeek}
+                  onAdvanceMultipleWeeks={handleAdvanceMultipleWeeks}
+                  onChangeTrainingFocus={handleChangeTrainingFocus}
+                  onScheduleFriendly={handleScheduleFriendly}
+                  onOpenWeeklyReport={() => setShowWeeklyReport(true)}
                   onStartNextSeason={handleStartNextSeason}
                   onNavigate={setActiveTab}
                   onJumpToRecruit={handleJumpToRecruit}
@@ -652,6 +670,17 @@ export default function App() {
           );
         })}
       </nav>
+
+      {/* Step-by-Step Weekly Report Modal */}
+      {showWeeklyReport && (gameState.lastWeekSummaries?.length ?? 0) > 0 && (
+        <WeeklyReportModal
+          key={`${gameState.season}-${gameState.currentWeek}-${gameState.lastWeekSummaries.length}`}
+          state={gameState}
+          summaries={gameState.lastWeekSummaries}
+          isOpen={showWeeklyReport}
+          onClose={() => setShowWeeklyReport(false)}
+        />
+      )}
 
       {/* Toast Notification */}
       {toast && (

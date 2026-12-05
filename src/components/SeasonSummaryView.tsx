@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import type { GameState } from '../engine/types';
+import { getWeekInfo } from '../engine/calendar';
 import { formatEuro, getPositionClass } from './formatters';
 
 interface SeasonSummaryViewProps {
@@ -27,6 +28,7 @@ export function SeasonSummaryView({
 }: SeasonSummaryViewProps) {
   const userClub = state.clubs[state.userClubId];
   const userLeague = state.leagues[userClub.leagueId];
+  const seasonLabel = getWeekInfo(state.season, 1).seasonLabel;
 
   const standingIndex = userLeague.standings.findIndex(
     (row) => row.clubId === userClub.id,
@@ -130,41 +132,48 @@ export function SeasonSummaryView({
       : 0;
 
   return (
-    <section className="card">
-      {/* Season Headline Banner */}
-      <div className="season-summary-header">
+    <section className="card" style={{ padding: '16px 18px' }}>
+      {/* Compact Season Headline Banner */}
+      <div
+        className="season-summary-header"
+        style={{ paddingBottom: 12, marginBottom: 12, alignItems: 'center' }}
+      >
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 6 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
             <span className={`pill ${outcomePillClass}`}>
-              <Trophy size={13} />
+              <Trophy size={12} />
               {outcomeLabel}
             </span>
-            <span className="pill pill--neutral">Saison {state.season}</span>
+            <span className="pill pill--neutral tnum">
+              Saison {state.season} ({seasonLabel})
+            </span>
           </div>
-          <h2 className="card__title" style={{ fontSize: 22 }}>
+          <h2 className="card__title" style={{ fontSize: 19 }}>
             Saisonbilanz · {userLeague.name}
           </h2>
           <p className="card__subtitle">
-            {userClub.name} beendet die Spielzeit auf dem{' '}
-            <strong className="tnum">{rank}. Platz</strong> von {totalClubs} Teams.
+            {userClub.name} beendet die Spielzeit auf Platz{' '}
+            <strong className="tnum">{rank}</strong> von {totalClubs} Teams.
           </p>
         </div>
 
         <button
           type="button"
-          className="btn btn--gold btn--lg"
+          className="btn btn--gold"
           onClick={onStartNextSeason}
         >
-          <Award size={18} />
-          Nächste Saison starten
+          <Award size={16} />
+          Nächste Saison starten (Saison {state.season + 1})
         </button>
       </div>
 
-      {/* Headline KPIs */}
-      <div className="season-summary-kpis">
-        <div className="season-kpi">
+      {/* Compact Headline KPIs */}
+      <div className="season-summary-kpis" style={{ gap: 8, marginBottom: 12 }}>
+        <div className="season-kpi" style={{ padding: '8px 10px' }}>
           <div className="season-kpi__label">Endplatzierung</div>
-          <div className="season-kpi__value tnum">{rank}. Platz</div>
+          <div className="season-kpi__value tnum" style={{ fontSize: 16 }}>
+            {rank}. Platz
+          </div>
           <div className="season-kpi__sub">
             {userRow
               ? `${userRow.won}S · ${userRow.drawn}U · ${userRow.lost}N`
@@ -172,9 +181,9 @@ export function SeasonSummaryView({
           </div>
         </div>
 
-        <div className="season-kpi">
+        <div className="season-kpi" style={{ padding: '8px 10px' }}>
           <div className="season-kpi__label">Punkte</div>
-          <div className="season-kpi__value tnum">
+          <div className="season-kpi__value tnum" style={{ fontSize: 16 }}>
             {userRow ? `${userRow.points} Pkt.` : '0 Pkt.'}
           </div>
           <div className="season-kpi__sub tnum">
@@ -182,9 +191,9 @@ export function SeasonSummaryView({
           </div>
         </div>
 
-        <div className="season-kpi">
+        <div className="season-kpi" style={{ padding: '8px 10px' }}>
           <div className="season-kpi__label">Tordifferenz</div>
-          <div className="season-kpi__value tnum">
+          <div className="season-kpi__value tnum" style={{ fontSize: 16 }}>
             {goalDiff > 0 ? `+${goalDiff}` : goalDiff}
           </div>
           <div className="season-kpi__sub tnum">
@@ -192,32 +201,32 @@ export function SeasonSummaryView({
           </div>
         </div>
 
-        <div className="season-kpi">
+        <div className="season-kpi" style={{ padding: '8px 10px' }}>
           <div className="season-kpi__label">{state.cup.name}</div>
-          <div className="season-kpi__value" style={{ fontSize: 15 }}>
+          <div className="season-kpi__value" style={{ fontSize: 14 }}>
             {cupResultText}
           </div>
           <div className="season-kpi__sub">Pokalwettbewerb</div>
         </div>
       </div>
 
-      {/* Team Season Awards & Stats Grid */}
-      <div className="season-awards-grid">
+      {/* Compact Team Season Awards & Stats Grid */}
+      <div className="season-awards-grid" style={{ gap: 8, marginBottom: 0 }}>
         {/* Beste Scorer Top 3 */}
-        <div className="award-card award-card--wide">
+        <div className="award-card award-card--wide" style={{ padding: '10px 12px', gap: 6 }}>
           <div className="award-card__head">
-            <Medal size={15} />
+            <Medal size={14} />
             Beste Scorer (Tore + Vorlagen)
           </div>
-          <div className="scorer-list">
+          <div className="scorer-list" style={{ gap: 4 }}>
             {topScorers.map((p, idx) => (
-              <div key={p.id} className="scorer-row">
+              <div key={p.id} className="scorer-row" style={{ padding: '4px 8px', fontSize: 12.5 }}>
                 <div className="scorer-row__left">
                   <span className="scorer-row__rank">{idx + 1}.</span>
                   <span className={getPositionClass(p.position)}>{p.position}</span>
                   <span style={{ fontWeight: 600 }}>{p.name}</span>
                 </div>
-                <div className="mono" style={{ fontSize: 12.5, fontWeight: 600 }}>
+                <div className="mono" style={{ fontSize: 12, fontWeight: 600 }}>
                   {p.goals + p.assists} Pkt.{' '}
                   <span style={{ color: 'var(--text-muted)', fontWeight: 500 }}>
                     ({p.goals}T / {p.assists}V)
@@ -229,18 +238,18 @@ export function SeasonSummaryView({
         </div>
 
         {/* Torschützenkönig */}
-        <div className="award-card">
+        <div className="award-card" style={{ padding: '10px 12px', gap: 5 }}>
           <div className="award-card__head">
-            <Target size={15} />
+            <Target size={14} />
             Torschützenkönig
           </div>
           {topGoalscorer ? (
             <>
-              <div className="award-card__primary">
+              <div className="award-card__primary" style={{ fontSize: 14.5 }}>
                 <span>{topGoalscorer.name}</span>
                 <span className="pill pill--green tnum">{topGoalscorer.goals} Tore</span>
               </div>
-              <div className="award-card__sub tnum">
+              <div className="award-card__sub tnum" style={{ fontSize: 12 }}>
                 {topGoalscorer.position} · {topGoalscorer.appearances} Einsätze ·{' '}
                 {topGoalscorer.assists} Vorlagen
               </div>
@@ -251,20 +260,20 @@ export function SeasonSummaryView({
         </div>
 
         {/* Meiste Spielzeit */}
-        <div className="award-card">
+        <div className="award-card" style={{ padding: '10px 12px', gap: 5 }}>
           <div className="award-card__head">
-            <Clock size={15} />
+            <Clock size={14} />
             Meiste Spielzeit
           </div>
           {ironman ? (
             <>
-              <div className="award-card__primary">
+              <div className="award-card__primary" style={{ fontSize: 14.5 }}>
                 <span>{ironman.name}</span>
                 <span className="pill pill--neutral tnum">
                   {ironman.minutesPlayed.toLocaleString('de-DE')} Min.
                 </span>
               </div>
-              <div className="award-card__sub tnum">
+              <div className="award-card__sub tnum" style={{ fontSize: 12 }}>
                 {ironman.position} · {ironman.appearances} Einsätze ({ironman.starts}{' '}
                 Startelf)
               </div>
@@ -275,39 +284,39 @@ export function SeasonSummaryView({
         </div>
 
         {/* Meiste Karten */}
-        <div className="award-card">
+        <div className="award-card" style={{ padding: '10px 12px', gap: 5 }}>
           <div className="award-card__head">
-            <AlertTriangle size={15} />
+            <AlertTriangle size={14} />
             Meiste Karten
           </div>
           {mostCarded && mostCarded.yellowCards + mostCarded.redCards > 0 ? (
             <>
-              <div className="award-card__primary">
+              <div className="award-card__primary" style={{ fontSize: 14.5 }}>
                 <span>{mostCarded.name}</span>
                 <span className="pill pill--gold tnum">
                   {mostCarded.yellowCards}G / {mostCarded.redCards}R
                 </span>
               </div>
-              <div className="award-card__sub tnum">
+              <div className="award-card__sub tnum" style={{ fontSize: 12 }}>
                 {mostCarded.position} · {mostCarded.appearances} Einsätze
               </div>
             </>
           ) : (
-            <div className="award-card__sub">
+            <div className="award-card__sub" style={{ fontSize: 12 }}>
               Fair-Play-Saison – keine nennenswerten Karten!
             </div>
           )}
         </div>
 
         {/* Zuschauerschnitt & Saison-Kasse */}
-        <div className="award-card">
+        <div className="award-card" style={{ padding: '10px 12px', gap: 5 }}>
           <div className="award-card__head">
-            <Coins size={15} />
+            <Coins size={14} />
             Zuschauer &amp; Saison-Kasse
           </div>
-          <div className="award-card__primary">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Users size={15} style={{ color: 'var(--text-muted)' }} />
+          <div className="award-card__primary" style={{ fontSize: 14.5 }}>
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+              <Users size={14} style={{ color: 'var(--text-muted)' }} />
               <span className="tnum">Ø {avgAttendance.toLocaleString('de-DE')}</span>
             </span>
             <span
@@ -318,22 +327,12 @@ export function SeasonSummaryView({
               {formatSignedEuro(state.seasonNetIncome)}
             </span>
           </div>
-          <div className="award-card__sub tnum">
+          <div className="award-card__sub tnum" style={{ fontSize: 12 }}>
             {state.seasonHomeMatches} Heimspiele ({state.seasonAttendanceTotal.toLocaleString('de-DE')}{' '}
-            gesamt) · Kasse: {formatEuro(userClub.cash)}
+            ges.) · Kasse: {formatEuro(userClub.cash)}
           </div>
         </div>
       </div>
-
-      {/* Prominent Bottom CTA */}
-      <button
-        type="button"
-        className="btn btn--gold btn--lg btn--block"
-        onClick={onStartNextSeason}
-      >
-        <Award size={18} />
-        Nächste Saison starten (Saison {state.season + 1})
-      </button>
     </section>
   );
 }

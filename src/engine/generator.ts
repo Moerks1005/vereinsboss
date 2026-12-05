@@ -2,6 +2,7 @@ import type {
   Club,
   CupCompetition,
   Facilities,
+  FriendlyFixture,
   GameState,
   League,
   MatchFixture,
@@ -19,6 +20,10 @@ import {
   GERMAN_LAST_NAMES,
   LEAGUE_BLUEPRINTS,
 } from './bavariaData.ts';
+import {
+  CUP_ROUND_DEFAULT_WEEKS,
+  getSeasonScheduleMap,
+} from './calendar.ts';
 import { createInitialYouthAcademy } from './youthAcademy.ts';
 
 let uidCounter = 1;
@@ -503,7 +508,7 @@ export function createCupCompetition(
     fixtures.push({
       id: `cup_s${season}_r1_${i / 2 + 1}`,
       leagueId: 'cup_bayern',
-      matchday: 4,
+      matchday: CUP_ROUND_DEFAULT_WEEKS[1] ?? 5,
       homeClubId: homeId,
       awayClubId: awayId,
       homeGoals: null,
@@ -521,6 +526,54 @@ export function createCupCompetition(
     fixtures,
     winnerClubId: null,
   };
+}
+
+export function generateSeasonalFriendlies(
+  clubs: Record<string, Club>,
+  leagues: Record<string, League>,
+  userClubId: string,
+  season: number,
+): FriendlyFixture[] {
+  const userClub = clubs[userClubId];
+  if (!userClub) return [];
+  const userTier = leagues[userClub.leagueId]?.tier ?? 8;
+
+  // Prefer regional clubs from nearby tiers (not the user's own club, prefer other leagues)
+  const allOthers = Object.values(clubs).filter((c) => c.id !== userClubId);
+  const regionalPool = allOthers.filter((c) => {
+    const t = leagues[c.leagueId]?.tier ?? 8;
+    return Math.abs(t - userTier) <= 2 && c.leagueId !== userClub.leagueId;
+  });
+  const pool = regionalPool.length >= 4 ? regionalPool : allOthers;
+
+  // Shuffle copy
+  const shuffled = [...pool];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+
+  // 2 summer friendlies (weeks 2 & 4) + 2 winter friendlies (weeks 29 & 31)
+  // Leaving weeks 1, 3, 28, 30, 32 open for optional manual friendly scheduling
+  const targetWeeks = [2, 4, 29, 31];
+  const friendlies: FriendlyFixture[] = [];
+
+  for (let i = 0; i < targetWeeks.length; i++) {
+    const opponent = shuffled[i];
+    if (!opponent) break;
+    const isHome = i % 2 === 0;
+    friendlies.push({
+      id: `fr_s${season}_w${targetWeeks[i]}_${opponent.id}`,
+      week: targetWeeks[i],
+      homeClubId: isHome ? userClubId : opponent.id,
+      awayClubId: isHome ? opponent.id : userClubId,
+      homeGoals: null,
+      awayGoals: null,
+      played: false,
+    });
+  }
+
+  return friendlies;
 }
 
 const TRIALIST_REASONS = [
@@ -730,10 +783,18 @@ export function createInitialGameState(config: NewGameConfig): GameState {
   ];
 
   const youthAcademy = createInitialYouthAcademy(userClub, userLeague.tier);
+  const schedule = getSeasonScheduleMap(maxMatchdays);
+  const scheduledFriendlies = generateSeasonalFriendlies(
+    clubs,
+    leagues,
+    userClubId,
+    season,
+  );
 
   return {
-    version: 1,
+    version: 2,
     season,
+    currentWeek: 1,
     matchday: 1,
     maxMatchdays,
     phase: 'in_season',
@@ -744,6 +805,12 @@ export function createInitialGameState(config: NewGameConfig): GameState {
     clubs,
     trialists,
     talkedPlayerIds: {},
+    trainingFocus: 'balanced',
+    pendingTransfers: [],
+    scheduledFriendlies,
+    lastWeekSummaries: [],
+    matchdayWeeks: schedule.matchdayWeeks,
+    cupRoundWeeks: schedule.cupRoundWeeks,
     cup,
     news: initialNews,
     history: [],

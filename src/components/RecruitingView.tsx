@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react';
 import {
+  CalendarCheck,
   Check,
-  Info,
+  Clock,
+  FileCheck2,
   MessageSquare,
-  Sparkles,
   UserPlus,
   X,
 } from 'lucide-react';
 import type {
   GameState,
+  PendingTransfer,
   PlayingTimeRole,
   Position,
   RecruitTalkResult,
@@ -19,7 +21,9 @@ import {
   evaluateRecruitChance,
   getLeagueAverageFacilityScore,
   getLeagueAverageMood,
+  getTalkCooldownRemaining,
 } from '../engine/amateurSystem';
+import { getTransferWindowStatus, getWeekInfo } from '../engine/calendar';
 import { ClubCrestFromClub } from './ClubCrest';
 import { getLoyaltyLabel, getPositionClass, getRoleClass } from './formatters';
 
@@ -31,6 +35,21 @@ interface RecruitingViewProps {
   onTalkToPlayer: (targetClubId: string, playerId: string) => RecruitTalkResult;
 }
 
+function formatTrialistExpiry(season: number, expiresWeek: number): string {
+  if (expiresWeek >= 1 && expiresWeek <= 52) {
+    const info = getWeekInfo(season, expiresWeek);
+    const kwStr = String(info.kw).padStart(2, '0');
+    return `Bis KW ${kwStr} (Wo. ${expiresWeek})`;
+  }
+  return `Bis Woche ${expiresWeek}`;
+}
+
+function formatTargetWindowBadge(targetWindow: PendingTransfer['targetWindow']): string {
+  return targetWindow === 'winter'
+    ? 'Ab 1. Jan · WP II (Winter)'
+    : 'Ab 1. Jul · WP I (Sommer)';
+}
+
 export function RecruitingView({
   state,
   initialTargetClubId,
@@ -40,6 +59,23 @@ export function RecruitingView({
 }: RecruitingViewProps) {
   const userClub = state.clubs[state.userClubId];
   const userLeague = state.leagues[userClub.leagueId];
+  const currentWeek = state.currentWeek ?? 1;
+  const transferWindow = useMemo(
+    () => getTransferWindowStatus(currentWeek),
+    [currentWeek],
+  );
+  const pendingTransfers = useMemo(
+    () => state.pendingTransfers ?? [],
+    [state.pendingTransfers],
+  );
+
+  const pendingByPlayerId = useMemo(() => {
+    const map = new Map<string, PendingTransfer>();
+    for (const pt of pendingTransfers) {
+      map.set(pt.playerId, pt);
+    }
+    return map;
+  }, [pendingTransfers]);
 
   const [activeTab, setActiveTab] = useState<'trialists' | 'talks'>(
     initialTargetClubId ? 'talks' : 'trialists',
@@ -105,11 +141,11 @@ export function RecruitingView({
 
   return (
     <>
-      <div className="section-header">
+      <div className="section-header" style={{ marginBottom: 12 }}>
         <div>
           <h1 className="section-title">Scouting &amp; Spielergespräche</h1>
-          <p className="section-lead">
-            Gewinne neue Kicker über Probetrainings und persönliche Gespräche in der Region.
+          <p className="section-lead" style={{ fontSize: 13 }}>
+            Probetrainings (vereinslos, jederzeit) &amp; Vereinswechsel nach BFV/DFB-Wechselperioden.
           </p>
         </div>
 
@@ -127,132 +163,241 @@ export function RecruitingView({
             onClick={() => setActiveTab('talks')}
           >
             Spielergespräche
+            {pendingTransfers.length > 0 ? ` · ${pendingTransfers.length} fix` : ''}
           </button>
         </div>
       </div>
 
-      {activeTab === 'trialists' ? (
-        <>
-          <div className="info-banner">
-            <Sparkles size={19} style={{ flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <strong>So ziehst du Probetraining-Spieler an:</strong> Liegen deine{' '}
-              <strong>Teamstimmung ({userClub.teamMood} vs. Liga-Ø {leagueAvgMood.toFixed(0)})</strong>{' '}
-              und deine{' '}
-              <strong>
-                Sportplatz-Ausstattung ({userFacilityScore.toFixed(1)} vs. Liga-Ø{' '}
-                {leagueAvgFacility.toFixed(1)})
-              </strong>{' '}
-              über dem Ligaschnitt, melden sich regelmäßig interessierte Kicker aus dem Umfeld
-              zum Probetraining.
-            </div>
+      {/* Compact Transfer Window Status Strip */}
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '8px 14px',
+          padding: '9px 14px',
+          marginBottom: 12,
+          borderRadius: 'var(--radius-md)',
+          background: transferWindow.isOpen
+            ? 'var(--brand-accent-soft)'
+            : 'var(--accent-gold-soft)',
+          border: `1px solid ${
+            transferWindow.isOpen
+              ? 'var(--brand-accent-border)'
+              : 'var(--accent-gold-border)'
+          }`,
+          fontSize: 12.5,
+        }}
+      >
+        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+          <span
+            className={`pill ${transferWindow.isOpen ? 'pill--green' : 'pill--gold'} tnum`}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+          >
+            {transferWindow.isOpen ? (
+              <>
+                <CalendarCheck size={13} />
+                {transferWindow.windowName} offen · noch {transferWindow.weeksRemaining} Wo.
+              </>
+            ) : (
+              <>
+                <Clock size={13} />
+                Wechselfenster zu · {transferWindow.nextWindowName} in{' '}
+                {transferWindow.weeksUntilNext} Wo.
+              </>
+            )}
+          </span>
+          <span style={{ color: 'var(--text-secondary)' }}>
+            {transferWindow.isOpen
+              ? 'Vereinswechsel sofort möglich · Probetraining jederzeit offen'
+              : 'Probetraining jederzeit offen · Spielergespräche sichern Vorverträge'}
+          </span>
+        </div>
+
+        <div
+          className="tnum"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: 10,
+            fontSize: 12,
+            color: 'var(--text-secondary)',
+          }}
+        >
+          <span>
+            Stimmung <strong style={{ color: 'var(--text-primary)' }}>{userClub.teamMood}</strong>{' '}
+            (Ø {leagueAvgMood.toFixed(0)})
+          </span>
+          <span>·</span>
+          <span>
+            Anlage{' '}
+            <strong style={{ color: 'var(--text-primary)' }}>
+              {userFacilityScore.toFixed(1)}
+            </strong>{' '}
+            (Ø {leagueAvgFacility.toFixed(1)})
+          </span>
+        </div>
+      </div>
+
+      {/* Compact Pending Pre-Contracts (Vorverträge) */}
+      {pendingTransfers.length > 0 && (
+        <section className="card card--flush" style={{ marginBottom: 12 }}>
+          <div
+            className="card__header"
+            style={{
+              padding: '10px 14px',
+              marginBottom: 0,
+              borderBottom: '1px solid var(--border-subtle)',
+            }}
+          >
+            <h2 className="card__title" style={{ fontSize: 14.5 }}>
+              <FileCheck2 size={16} />
+              Vereinbarte Vorverträge
+            </h2>
+            <span className="pill pill--green tnum">
+              {pendingTransfers.length} fix
+            </span>
           </div>
 
-          <section className="card card--flush">
-            <div
-              className="card__header"
-              style={{
-                padding: '15px 16px',
-                marginBottom: 0,
-                borderBottom: '1px solid var(--border-subtle)',
-              }}
-            >
-              <h2 className="card__title">
-                <UserPlus size={18} />
-                Aktuelle Gäste im Probetraining
-              </h2>
+          <div>
+            {pendingTransfers.map((pt) => (
+              <div
+                key={pt.id}
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '6px 12px',
+                  padding: '8px 14px',
+                  borderBottom: '1px solid var(--border-subtle)',
+                  fontSize: 13,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span className={getPositionClass(pt.position)}>{pt.position}</span>
+                  <span style={{ fontWeight: 600 }}>{pt.playerName}</span>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                    ({pt.age} J.)
+                  </span>
+                  <span className="rating-chip">{pt.rating}</span>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                    von {pt.fromClubName}
+                  </span>
+                </div>
+                <span className="pill pill--green tnum" style={{ fontSize: 11.5 }}>
+                  {formatTargetWindowBadge(pt.targetWindow)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {activeTab === 'trialists' ? (
+        <section className="card card--flush">
+          <div
+            className="card__header"
+            style={{
+              padding: '12px 14px',
+              marginBottom: 0,
+              borderBottom: '1px solid var(--border-subtle)',
+            }}
+          >
+            <h2 className="card__title">
+              <UserPlus size={18} />
+              Gäste im Probetraining
+            </h2>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <span className="pill pill--green" style={{ fontSize: 11.5 }}>
+                Jederzeit verpflichtbar
+              </span>
               <span className="pill pill--gold tnum">
                 {state.trialists.length} offen
               </span>
             </div>
-
-            {state.trialists.length === 0 ? (
-              <div className="empty-state">
-                Aktuell keine Spieler im Probetraining. Pflege Teamstimmung &amp; Sportplatz
-                und spiele weitere Spieltage, damit neue Kicker vorbeischauen!
-              </div>
-            ) : (
-              state.trialists.map((offer) => {
-                const p = offer.player;
-                const personalityMeta = PERSONALITY_META[p.personality];
-                return (
-                  <div key={offer.id} className="player-row-card">
-                    <div className="player-row-card__left">
-                      <span className={getPositionClass(p.position)}>{p.position}</span>
-                      <div>
-                        <div className="player-row-card__name">
-                          {p.name}{' '}
-                          <span style={{ fontWeight: 400, color: 'var(--text-secondary)' }}>
-                            ({p.age} J.)
-                          </span>
-                        </div>
-                        <div className="player-row-card__meta">
-                          <span className="rating-chip rating-chip--mid">{p.rating}</span>
-                          <span className="mono">
-                            Pot. {p.potentialMin}–{p.potentialMax}
-                          </span>
-                          <span
-                            className={`personality-badge personality-badge--${personalityMeta.moodTone}`}
-                          >
-                            {personalityMeta.label}
-                          </span>
-                          <span>· {getLoyaltyLabel(p.loyalty)}</span>
-                          <span>· Bis SpT {offer.expiresMatchday}</span>
-                        </div>
-                        <div className="personality-hint">
-                          {personalityMeta.shortDesc}
-                        </div>
-                        <div
-                          style={{
-                            fontSize: 12.5,
-                            color: 'var(--brand-accent)',
-                            marginTop: 4,
-                            fontWeight: 500,
-                          }}
-                        >
-                          „{offer.reason}“
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="player-row-card__right">
-                      <button
-                        type="button"
-                        className="btn btn--primary btn--sm"
-                        onClick={() => onSignTrialist(offer.id)}
-                      >
-                        <Check size={15} />
-                        Aufnehmen
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn--secondary btn--sm"
-                        onClick={() => onDeclineTrialist(offer.id)}
-                      >
-                        <X size={15} />
-                        Absagen
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </section>
-        </>
-      ) : (
-        <>
-          <div className="info-banner info-banner--gold">
-            <Info size={18} style={{ flexShrink: 0, marginTop: 2 }} />
-            <div>
-              <strong>Amateur-Recruiting ohne Ablöse:</strong> Sprich gezielt unzufriedene{' '}
-              <strong>Bankdrücker</strong> oder Rotationsspieler bei Nachbarvereinen im Raum
-              Würzburg an. Vereinstreue Urgesteine lassen sich nur mit Top-Stimmung und
-              starkem Sportplatz überzeugen.
-            </div>
           </div>
 
-          {/* Filter Bar */}
-          <section className="card card--compact">
+          {state.trialists.length === 0 ? (
+            <div className="empty-state">
+              Aktuell keine Spieler im Probetraining. Halte Teamstimmung &amp; Sportplatz
+              über dem Ligaschnitt und simuliere weitere Wochen, damit neue vereinslose Kicker
+              vorbeischauen!
+            </div>
+          ) : (
+            state.trialists.map((offer) => {
+              const p = offer.player;
+              const personalityMeta = PERSONALITY_META[p.personality];
+              return (
+                <div key={offer.id} className="player-row-card">
+                  <div className="player-row-card__left">
+                    <span className={getPositionClass(p.position)}>{p.position}</span>
+                    <div>
+                      <div className="player-row-card__name">
+                        {p.name}{' '}
+                        <span style={{ fontWeight: 400, color: 'var(--text-secondary)' }}>
+                          ({p.age} J.)
+                        </span>
+                      </div>
+                      <div className="player-row-card__meta">
+                        <span className="rating-chip rating-chip--mid">{p.rating}</span>
+                        <span className="mono">
+                          Pot. {p.potentialMin}–{p.potentialMax}
+                        </span>
+                        <span
+                          className={`personality-badge personality-badge--${personalityMeta.moodTone}`}
+                        >
+                          {personalityMeta.label}
+                        </span>
+                        <span>· {getLoyaltyLabel(p.loyalty)}</span>
+                        <span className="tnum">
+                          · {formatTrialistExpiry(state.season, offer.expiresMatchday)}
+                        </span>
+                      </div>
+                      <div className="personality-hint">
+                        {personalityMeta.shortDesc}
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 12.5,
+                          color: 'var(--brand-accent)',
+                          marginTop: 3,
+                          fontWeight: 500,
+                        }}
+                      >
+                        „{offer.reason}“
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="player-row-card__right">
+                    <button
+                      type="button"
+                      className="btn btn--primary btn--sm"
+                      onClick={() => onSignTrialist(offer.id)}
+                    >
+                      <Check size={15} />
+                      Aufnehmen
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--sm"
+                      onClick={() => onDeclineTrialist(offer.id)}
+                    >
+                      <X size={15} />
+                      Absagen
+                    </button>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </section>
+      ) : (
+        <>
+          {/* Compact Filter Bar */}
+          <section className="card card--compact" style={{ marginBottom: 12 }}>
             <div className="filter-bar">
               <label className="field">
                 <span className="field__label">Liga wählen</span>
@@ -326,7 +471,7 @@ export function RecruitingView({
               <div
                 className="card__header"
                 style={{
-                  padding: '14px 16px',
+                  padding: '12px 14px',
                   marginBottom: 0,
                   borderBottom: '1px solid var(--border-subtle)',
                 }}
@@ -353,9 +498,9 @@ export function RecruitingView({
               ) : (
                 filteredPlayers.map((player) => {
                   const evalRes = evaluateRecruitChance(state, targetClub.id, player.id);
-                  const lastTalk = state.talkedPlayerIds[player.id];
-                  const alreadyTalkedRecently =
-                    typeof lastTalk === 'number' && state.matchday - lastTalk < 4;
+                  const pendingTransfer = pendingByPlayerId.get(player.id);
+                  const cooldownRemaining = getTalkCooldownRemaining(state, player.id);
+                  const alreadyTalkedRecently = cooldownRemaining > 0;
 
                   const chanceClass =
                     evalRes.chancePercent >= 55
@@ -372,11 +517,21 @@ export function RecruitingView({
                           {player.position}
                         </span>
                         <div>
-                          <div className="player-row-card__name">
-                            {player.name}{' '}
-                            <span style={{ fontWeight: 400, color: 'var(--text-secondary)' }}>
-                              ({player.age} J.)
+                          <div
+                            className="player-row-card__name"
+                            style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}
+                          >
+                            <span>
+                              {player.name}{' '}
+                              <span style={{ fontWeight: 400, color: 'var(--text-secondary)' }}>
+                                ({player.age} J.)
+                              </span>
                             </span>
+                            {pendingTransfer && (
+                              <span className="pill pill--green" style={{ fontSize: 11 }}>
+                                Vorvertrag fix
+                              </span>
+                            )}
                           </div>
                           <div className="player-row-card__meta">
                             <span className="rating-chip">{player.rating}</span>
@@ -412,11 +567,25 @@ export function RecruitingView({
                         <button
                           type="button"
                           className="btn btn--primary btn--sm"
-                          disabled={alreadyTalkedRecently}
+                          disabled={Boolean(pendingTransfer) || alreadyTalkedRecently}
                           onClick={() => handleStartTalk(targetClub.id, player.id)}
                         >
-                          <MessageSquare size={14} />
-                          {alreadyTalkedRecently ? 'Kürzlich gesprochen' : 'Gespräch führen'}
+                          {pendingTransfer ? (
+                            <>
+                              <CalendarCheck size={14} />
+                              Vorvertrag fix
+                            </>
+                          ) : alreadyTalkedRecently ? (
+                            <>
+                              <Clock size={14} />
+                              Noch {cooldownRemaining} Wo.
+                            </>
+                          ) : (
+                            <>
+                              <MessageSquare size={14} />
+                              {transferWindow.isOpen ? 'Gespräch führen' : 'Vorvertrag anfragen'}
+                            </>
+                          )}
                         </button>
                       </div>
                     </div>
@@ -443,7 +612,11 @@ export function RecruitingView({
                   className={`pill ${talkResult.accepted ? 'pill--green' : 'pill--crimson'}`}
                   style={{ marginBottom: 6 }}
                 >
-                  {talkResult.accepted ? 'Wechsel zugesagt!' : 'Absage erhalten'}
+                  {talkResult.accepted
+                    ? transferWindow.isOpen
+                      ? 'Wechsel zugesagt!'
+                      : 'Vorvertrag vereinbart!'
+                    : 'Absage erhalten'}
                 </span>
                 <h3 style={{ fontSize: 18, fontWeight: 700 }}>
                   Gespräch mit {talkResult.playerName}

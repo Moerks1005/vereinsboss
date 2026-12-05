@@ -12,6 +12,7 @@ import {
   Search,
   ShieldCheck,
   Sparkles,
+  TrendingUp,
   Trophy,
   UserPlus,
   Users,
@@ -27,6 +28,7 @@ import type {
 } from '../engine/types';
 import {
   MAX_TRIAL_DAYS_PER_SEASON,
+  TRIAL_DAY_COOLDOWN_MATCHDAYS,
   YOUTH_AGE_GROUPS,
   YOUTH_SCOUTING_DURATION_MATCHDAYS,
   canOrganizeTrialDay,
@@ -35,7 +37,9 @@ import {
   getTrialDayCost,
   getYouthScoutingCost,
   getYouthTeamAverageRating,
+  isYouthPlayerOutgrowingLeague,
 } from '../engine/youthAcademy';
+import { getWeekInfo } from '../engine/calendar';
 import { PERSONALITY_META } from '../engine/amateurSystem';
 import { formatEuro, getPositionClass } from './formatters';
 import '../styles/youth-academy.css';
@@ -124,6 +128,7 @@ export function YouthAcademyView({
   const [activeTab, setActiveTab] = useState<YouthSubTab>('teams');
   const [selectedGroup, setSelectedGroup] = useState<YouthAgeGroup>('U19');
   const [showStandings, setShowStandings] = useState(false);
+  const [showRuleInfo, setShowRuleInfo] = useState(false);
 
   const [scoutFocus, setScoutFocus] = useState<YouthScoutFocus>('ALL');
   const [scoutTargetGroup, setScoutTargetGroup] = useState<YouthAgeGroup | 'ALL'>('ALL');
@@ -192,8 +197,27 @@ export function YouthAcademyView({
     userClub.cash >= scoutingCost;
 
   const scoutingRemainingMatchdays = academy.activeScouting
-    ? Math.max(1, academy.activeScouting.completesAtMatchday - state.matchday)
+    ? Math.max(0, academy.activeScouting.completesAtMatchday - state.matchday)
     : 0;
+
+  const scoutingTargetWeek = academy.activeScouting
+    ? state.matchdayWeeks?.[academy.activeScouting.completesAtMatchday]
+    : undefined;
+  const scoutingTargetWeekLabel =
+    scoutingTargetWeek !== undefined
+      ? `KW ${String(getWeekInfo(state.season, scoutingTargetWeek).kw).padStart(2, '0')}`
+      : null;
+
+  const trialNextMatchday =
+    academy.lastTrialDayMatchday !== null
+      ? academy.lastTrialDayMatchday + TRIAL_DAY_COOLDOWN_MATCHDAYS
+      : null;
+  const trialNextWeek =
+    trialNextMatchday !== null ? state.matchdayWeeks?.[trialNextMatchday] : undefined;
+  const trialNextWeekLabel =
+    trialNextWeek !== undefined
+      ? `KW ${String(getWeekInfo(state.season, trialNextWeek).kw).padStart(2, '0')}`
+      : null;
 
   const scoutingProgressPct = academy.activeScouting
     ? Math.min(
@@ -216,93 +240,94 @@ export function YouthAcademyView({
   const isAmateurRule = userLeague.tier >= 4;
 
   return (
-    <div className="ya-root">
-      {/* Header */}
-      <div className="section-header">
-        <div>
-          <h1 className="section-title">Jugendakademie · {userClub.name}</h1>
-          <p className="section-lead">
-            Nachwuchsteams von U15 bis U19, regionales Jugendscouting und Sichtungstage für
-            Eigengewächse.
-          </p>
+    <div className="ya-root" style={{ gap: 12 }}>
+      {/* Compact Header & Inline Summary Strip */}
+      <div
+        className="section-header"
+        style={{
+          marginBottom: 0,
+          alignItems: 'center',
+          gap: '8px 12px',
+        }}
+      >
+        <h1 className="section-title" style={{ margin: 0 }}>
+          Jugendakademie
+        </h1>
+
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: 6,
+          }}
+        >
+          <span className="pill pill--neutral tnum" title="Ausbaustufe Jugendplatz">
+            <GraduationCap size={12} aria-hidden="true" />
+            Jugendplatz {userClub.facilities.youthPitch}/10
+          </span>
+          <span
+            className="pill pill--neutral tnum"
+            title={`U15–U19 · ${academy.promotedCount} hochgezogen`}
+          >
+            <Users size={12} aria-hidden="true" />
+            {academyTotals.totalPlayers} Talente
+          </span>
+          <span
+            className={`pill tnum ${
+              academyTotals.eligiblePlayers > 0 ? 'pill--green' : 'pill--neutral'
+            }`}
+            title="Bereit für 1. Mannschaft"
+          >
+            <ShieldCheck size={12} aria-hidden="true" />
+            {academyTotals.eligiblePlayers} Debütbereit
+          </span>
+          <span className="pill pill--neutral tnum" title={`Scouting ab ${formatEuro(scoutingCost)}`}>
+            <Coins size={12} aria-hidden="true" />
+            {formatEuro(userClub.cash)}
+          </span>
+          <button
+            type="button"
+            className={`pill ${isAmateurRule ? 'pill--gold' : 'pill--green'}`}
+            style={{ cursor: 'pointer' }}
+            aria-expanded={showRuleInfo}
+            onClick={() => setShowRuleInfo((prev) => !prev)}
+            title="Liga-Debütregel anzeigen"
+          >
+            <Scale size={12} aria-hidden="true" />
+            <span>{debutRule.regulationName}</span>
+            {showRuleInfo ? (
+              <ChevronUp size={12} aria-hidden="true" />
+            ) : (
+              <ChevronDown size={12} aria-hidden="true" />
+            )}
+          </button>
         </div>
       </div>
 
-      {/* KPI Cards (2x2 Mobile, 4-col Desktop) */}
-      <section className="ya-kpi-grid" aria-label="Akademie-Kennzahlen">
-        <div className="card card--compact ya-kpi-card">
-          <div className="ya-kpi-card__top">
-            <span className="stat-tile__label">Jugendplatz</span>
-            <GraduationCap size={16} className="ya-kpi-card__icon" aria-hidden="true" />
+      {/* Collapsible Debut Rule Info Box */}
+      {showRuleInfo && (
+        <section
+          className={`ya-rule-box ${isAmateurRule ? 'ya-rule-box--amateur' : ''}`}
+          style={{ padding: '10px 12px' }}
+          aria-label="Liga-Debütregel"
+        >
+          <div className="ya-rule-box__body">
+            <div className="ya-rule-box__head">
+              <span className="ya-rule-box__title">
+                Debütregel · {userLeague.name}
+              </span>
+              <span className={`pill ${isAmateurRule ? 'pill--gold' : 'pill--green'}`}>
+                {debutRule.regulationName}
+              </span>
+            </div>
+            <p className="ya-rule-box__summary">{debutRule.summary}</p>
+            {debutRule.specialNote && (
+              <p className="ya-rule-box__note">{debutRule.specialNote}</p>
+            )}
           </div>
-          <div className="stat-tile__value tnum">
-            Stufe {userClub.facilities.youthPitch} / 10
-          </div>
-          <div className="meter" aria-hidden="true">
-            <div
-              className="meter__fill"
-              style={{ width: `${Math.min(100, userClub.facilities.youthPitch * 10)}%` }}
-            />
-          </div>
-        </div>
-
-        <div className="card card--compact ya-kpi-card">
-          <div className="ya-kpi-card__top">
-            <span className="stat-tile__label">Jugendspieler</span>
-            <Users size={16} className="ya-kpi-card__icon" aria-hidden="true" />
-          </div>
-          <div className="stat-tile__value tnum">{academyTotals.totalPlayers}</div>
-          <div className="ya-kpi-card__sub">
-            U15–U19 · {academy.promotedCount} hochgezogen
-          </div>
-        </div>
-
-        <div className="card card--compact ya-kpi-card">
-          <div className="ya-kpi-card__top">
-            <span className="stat-tile__label">Debütberechtigt</span>
-            <ShieldCheck size={16} className="ya-kpi-card__icon" aria-hidden="true" />
-          </div>
-          <div className="stat-tile__value tnum">{academyTotals.eligiblePlayers}</div>
-          <div className="ya-kpi-card__sub">
-            Bereit für 1. Mannschaft
-          </div>
-        </div>
-
-        <div className="card card--compact ya-kpi-card">
-          <div className="ya-kpi-card__top">
-            <span className="stat-tile__label">Vereinskasse</span>
-            <Coins size={16} className="ya-kpi-card__icon" aria-hidden="true" />
-          </div>
-          <div className="stat-tile__value tnum">{formatEuro(userClub.cash)}</div>
-          <div className="ya-kpi-card__sub">
-            Scouting ab {formatEuro(scoutingCost)}
-          </div>
-        </div>
-      </section>
-
-      {/* League Debut Rule Box */}
-      <section
-        className={`ya-rule-box ${isAmateurRule ? 'ya-rule-box--amateur' : ''}`}
-        aria-label="Liga-Debütregel"
-      >
-        <div className="ya-rule-box__icon" aria-hidden="true">
-          <Scale size={18} />
-        </div>
-        <div className="ya-rule-box__body">
-          <div className="ya-rule-box__head">
-            <span className="ya-rule-box__title">
-              Debütregel · {userLeague.name}
-            </span>
-            <span className={`pill ${isAmateurRule ? 'pill--gold' : 'pill--green'}`}>
-              {debutRule.regulationName}
-            </span>
-          </div>
-          <p className="ya-rule-box__summary">{debutRule.summary}</p>
-          {debutRule.specialNote && (
-            <p className="ya-rule-box__note">{debutRule.specialNote}</p>
-          )}
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* 3 Main Sub-Tabs */}
       <nav className="ya-subtabs" role="tablist" aria-label="Jugendakademie Bereiche">
@@ -379,18 +404,24 @@ export function YouthAcademyView({
             })}
           </div>
 
-          {/* Simulated Youth League Card */}
-          <section className="card ya-league-card">
-            <div className="ya-league-card__head">
-              <div>
-                <h2 className="card__title">
-                  <Trophy size={17} aria-hidden="true" />
+          {/* Compact Youth League Summary Bar */}
+          <section className="card ya-league-card" style={{ padding: '12px 14px', gap: 8 }}>
+            <div className="ya-league-card__head" style={{ alignItems: 'center' }}>
+              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 10px' }}>
+                <h2 className="card__title" style={{ fontSize: 15 }}>
+                  <Trophy size={15} aria-hidden="true" />
                   {selectedTeam.league.name}
                 </h2>
-                <p className="card__subtitle">
-                  Platz {userLeagueRank} von {selectedTeam.league.teams.length} · Ø Teamstärke{' '}
-                  <span className="mono">{selectedAvgRating.toFixed(1)}</span>
-                </p>
+                {userLeagueRow && (
+                  <span
+                    className="mono"
+                    style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}
+                  >
+                    #{userLeagueRank}/{selectedTeam.league.teams.length} · {userLeagueRow.points}{' '}
+                    Pkt · {userLeagueRow.won}-{userLeagueRow.drawn}-{userLeagueRow.lost} ·{' '}
+                    {userLeagueRow.goalsFor}:{userLeagueRow.goalsAgainst}
+                  </span>
+                )}
               </div>
 
               <button
@@ -399,104 +430,85 @@ export function YouthAcademyView({
                 aria-expanded={showStandings}
                 onClick={() => setShowStandings((prev) => !prev)}
               >
-                <span>{showStandings ? 'Tabelle ausblenden' : 'Tabelle anzeigen'}</span>
-                {showStandings ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
+                <span>{showStandings ? 'Tabelle zu' : 'Tabelle'}</span>
+                {showStandings ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
               </button>
             </div>
 
-            {userLeagueRow && (
-              <div className="ya-league-card__stats">
-                <div className="ya-mini-stat">
-                  <div className="ya-mini-stat__label">Tabellenplatz</div>
-                  <div className="ya-mini-stat__value tnum">
-                    {userLeagueRank}. Platz
-                  </div>
-                </div>
-                <div className="ya-mini-stat">
-                  <div className="ya-mini-stat__label">Bilanz (S-U-N)</div>
-                  <div className="ya-mini-stat__value mono">
-                    {userLeagueRow.won}-{userLeagueRow.drawn}-{userLeagueRow.lost}
-                  </div>
-                </div>
-                <div className="ya-mini-stat">
-                  <div className="ya-mini-stat__label">Tore</div>
-                  <div className="ya-mini-stat__value mono">
-                    {userLeagueRow.goalsFor}:{userLeagueRow.goalsAgainst}
-                  </div>
-                </div>
-                <div className="ya-mini-stat">
-                  <div className="ya-mini-stat__label">Punkte</div>
-                  <div className="ya-mini-stat__value mono">
-                    {userLeagueRow.points} Pkt.
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Last Match Result */}
-            <div className="ya-last-match">
-              <div className="ya-last-match__row">
-                <span className="ya-last-match__label">
-                  {lastResult
-                    ? `Letztes Spiel · Spieltag ${lastResult.matchday}`
-                    : 'Letztes Spiel'}
-                </span>
-                {lastResult && lastResultOutcome && (
-                  <span
-                    className={`pill ${
-                      lastResultOutcome === 'win'
-                        ? 'pill--green'
-                        : lastResultOutcome === 'draw'
-                          ? 'pill--gold'
-                          : 'pill--crimson'
-                    }`}
-                  >
-                    {lastResultOutcome === 'win'
-                      ? 'Sieg'
-                      : lastResultOutcome === 'draw'
-                        ? 'Remis'
-                        : 'Niederlage'}
-                  </span>
-                )}
-              </div>
-
+            {/* Compact Last Match Inline Strip */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 6,
+                fontSize: 12.5,
+                color: 'var(--text-secondary)',
+                paddingTop: 6,
+                borderTop: '1px solid var(--border-subtle)',
+              }}
+            >
               {lastResult ? (
                 <>
-                  <div className="ya-last-match__fixture">
-                    {lastResult.isHome ? (
-                      <>
-                        {userClub.shortName} {selectedGroup}{' '}
-                        <span className="mono">
-                          {lastResult.userGoals}:{lastResult.opponentGoals}
-                        </span>{' '}
-                        {lastResult.opponentName}
-                      </>
-                    ) : (
-                      <>
-                        {lastResult.opponentName}{' '}
-                        <span className="mono">
-                          {lastResult.opponentGoals}:{lastResult.userGoals}
-                        </span>{' '}
-                        {userClub.shortName} {selectedGroup}
-                      </>
+                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+                    <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
+                      SpT {lastResult.matchday}:
+                    </span>
+                    <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
+                      {lastResult.isHome ? (
+                        <>
+                          {userClub.shortName} {selectedGroup}{' '}
+                          <span className="mono">
+                            {lastResult.userGoals}:{lastResult.opponentGoals}
+                          </span>{' '}
+                          {lastResult.opponentName}
+                        </>
+                      ) : (
+                        <>
+                          {lastResult.opponentName}{' '}
+                          <span className="mono">
+                            {lastResult.opponentGoals}:{lastResult.userGoals}
+                          </span>{' '}
+                          {userClub.shortName} {selectedGroup}
+                        </>
+                      )}
+                    </span>
+                    {lastResult.scorers.length > 0 && (
+                      <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
+                        (Tore: {lastResult.scorers.join(', ')})
+                      </span>
                     )}
                   </div>
-                  {lastResult.scorers.length > 0 && (
-                    <div className="ya-last-match__scorers">
-                      Tore: {lastResult.scorers.join(', ')}
-                    </div>
+                  {lastResultOutcome && (
+                    <span
+                      className={`pill ${
+                        lastResultOutcome === 'win'
+                          ? 'pill--green'
+                          : lastResultOutcome === 'draw'
+                            ? 'pill--gold'
+                            : 'pill--crimson'
+                      }`}
+                      style={{ fontSize: 11, padding: '1px 7px' }}
+                    >
+                      {lastResultOutcome === 'win'
+                        ? 'Sieg'
+                        : lastResultOutcome === 'draw'
+                          ? 'Remis'
+                          : 'Niederlage'}
+                    </span>
                   )}
                 </>
               ) : (
-                <div className="ya-last-match__scorers">
-                  Noch kein Jugendspiel absolviert – die Jugendliga startet am nächsten Spieltag.
-                </div>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                  Noch kein Jugendspiel absolviert – startet am nächsten Ligaspieltag.
+                </span>
               )}
             </div>
 
             {/* Expandable Compact Youth League Table */}
             {showStandings && (
-              <div className="ya-standings-wrap">
+              <div className="ya-standings-wrap" style={{ margin: '4px -14px -12px' }}>
                 <table className="ya-standings-table">
                   <thead>
                     <tr>
@@ -570,6 +582,14 @@ export function YouthAcademyView({
                   {sortedPlayers.map((player) => {
                     const personalityMeta = PERSONALITY_META[player.personality];
                     const debut = canYouthPlayerDebut(player, userLeague.tier);
+                    const isOutgrowing = isYouthPlayerOutgrowingLeague(
+                      player,
+                      userLeague.tier,
+                      selectedAvgRating,
+                    );
+                    const outgrowingTooltip = debut.eligible
+                      ? 'Entwickelt sich in der Jugendmannschaft nur noch sehr langsam, weil das Niveau zu niedrig ist. Ziehe ihn in die 1. Mannschaft hoch, damit er sein Potenzial weiter ausschöpft!'
+                      : 'Ist dem Niveau seiner Jugendliga bereits entwachsen und entwickelt sich dort nur noch sehr langsam. Sobald er das Mindestalter erreicht, solltest du ihn in die 1. Mannschaft hochziehen.';
                     return (
                       <tr key={player.id}>
                         <td>
@@ -598,6 +618,22 @@ export function YouthAcademyView({
                             >
                               {getOriginLabel(player.origin)}
                             </span>
+                            {isOutgrowing && (
+                              <span
+                                className="pill pill--gold"
+                                style={{
+                                  fontSize: 11,
+                                  padding: '1px 7px',
+                                  lineHeight: 1.35,
+                                }}
+                                title={outgrowingTooltip}
+                              >
+                                <TrendingUp size={11} aria-hidden="true" />
+                                {debut.eligible
+                                  ? 'Unterfordert · Hochziehen!'
+                                  : 'Zu stark für Jugend'}
+                              </span>
+                            )}
                           </div>
                           {debut.eligible ? (
                             <div className="ya-debut-reason" style={{ marginTop: 2 }}>
@@ -666,6 +702,14 @@ export function YouthAcademyView({
               {sortedPlayers.map((player) => {
                 const personalityMeta = PERSONALITY_META[player.personality];
                 const debut = canYouthPlayerDebut(player, userLeague.tier);
+                const isOutgrowing = isYouthPlayerOutgrowingLeague(
+                  player,
+                  userLeague.tier,
+                  selectedAvgRating,
+                );
+                const outgrowingTooltip = debut.eligible
+                  ? 'Entwickelt sich in der Jugendmannschaft nur noch sehr langsam, weil das Niveau zu niedrig ist. Ziehe ihn in die 1. Mannschaft hoch, damit er sein Potenzial weiter ausschöpft!'
+                  : 'Ist dem Niveau seiner Jugendliga bereits entwachsen und entwickelt sich dort nur noch sehr langsam. Sobald er das Mindestalter erreicht, solltest du ihn in die 1. Mannschaft hochziehen.';
                 return (
                   <article key={player.id} className="ya-player-card">
                     <div className="ya-player-card__top">
@@ -687,6 +731,22 @@ export function YouthAcademyView({
                             >
                               {getOriginLabel(player.origin)}
                             </span>
+                            {isOutgrowing && (
+                              <span
+                                className="pill pill--gold"
+                                style={{
+                                  fontSize: 11,
+                                  padding: '1px 7px',
+                                  lineHeight: 1.35,
+                                }}
+                                title={outgrowingTooltip}
+                              >
+                                <TrendingUp size={11} aria-hidden="true" />
+                                {debut.eligible
+                                  ? 'Unterfordert · Hochziehen!'
+                                  : 'Zu stark für Jugend'}
+                              </span>
+                            )}
                           </div>
                         </div>
                       </div>
@@ -784,13 +844,16 @@ export function YouthAcademyView({
                       Bericht trifft ab Spieltag{' '}
                       <strong className="mono">
                         {academy.activeScouting.completesAtMatchday}
-                      </strong>{' '}
-                      ein.
+                      </strong>
+                      {scoutingTargetWeekLabel ? ` (${scoutingTargetWeekLabel})` : ''} ein.
                     </p>
                   </div>
                   <span className="pill pill--green">
-                    Noch {scoutingRemainingMatchdays}{' '}
-                    {scoutingRemainingMatchdays === 1 ? 'Spieltag' : 'Spieltage'}
+                    {scoutingRemainingMatchdays <= 0
+                      ? 'Trifft bald ein'
+                      : `Noch ${scoutingRemainingMatchdays} ${
+                          scoutingRemainingMatchdays === 1 ? 'Spieltag' : 'Spieltage'
+                        }`}
                   </span>
                 </div>
 
@@ -1008,7 +1071,9 @@ export function YouthAcademyView({
                   {trialCheck.allowed
                     ? 'Sofort möglich'
                     : trialCheck.cooldownRemaining > 0
-                      ? `Noch ${trialCheck.cooldownRemaining} SpT`
+                      ? `Noch ${trialCheck.cooldownRemaining} SpT${
+                          trialNextWeekLabel ? ` (${trialNextWeekLabel})` : ''
+                        }`
                       : 'Nicht verfügbar'}
                 </div>
               </div>
