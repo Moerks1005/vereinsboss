@@ -81,13 +81,13 @@ function formatGoalDiff(gd: number): string {
 
 interface ClickableTeamButtonProps {
   club: Club;
-  badgeText: string;
+  ratingText: string;
   onSelect: (clubId: string) => void;
 }
 
 function ClickableTeamButton({
   club,
-  badgeText,
+  ratingText,
   onSelect,
 }: ClickableTeamButtonProps) {
   return (
@@ -97,13 +97,15 @@ function ClickableTeamButton({
       onClick={() => onSelect(club.id)}
       aria-label={`Kader von ${club.name} ansehen`}
     >
-      <ClubCrestFromClub club={club} size="md" />
+      <ClubCrestFromClub club={club} size="sm" />
       <div className="match-preview__team-name">{club.name}</div>
-      <span className="pill pill--neutral tnum">{badgeText}</span>
-      <span className="match-preview__team-hint">
-        <Users size={12} />
-        <span>Kader</span>
-      </span>
+      <div className="match-preview__team-meta">
+        <span className="match-preview__rating tnum">{ratingText}</span>
+        <span className="match-preview__team-hint">
+          <Users size={11} />
+          <span className="match-preview__hint-text">Kader</span>
+        </span>
+      </div>
     </button>
   );
 }
@@ -291,23 +293,27 @@ export function DashboardView({
   const activeMatch = useMemo(() => {
     if (currentWeekSchedule.cupFixture) {
       const f = currentWeekSchedule.cupFixture;
+      const isHome = f.homeClubId === userClubId;
       return {
         kind: 'cup' as const,
-        badgeLabel: state.cup.roundName || 'Pokal',
+        badgeLabel: isHome ? 'Pokal · Heim' : 'Pokal · Auswärts',
         badgeClass: 'pill--gold',
         title: `${state.cup.name} · ${state.cup.roundName}`,
+        contextLabel: 'Pokalspiel',
         homeClub: state.clubs[f.homeClubId],
         awayClub: state.clubs[f.awayClubId],
-        subLabel: 'Pokalspiel',
+        subLabel: state.cup.roundName || 'Pokal',
       };
     }
     if (currentWeekSchedule.leagueFixture) {
       const f = currentWeekSchedule.leagueFixture;
+      const isHome = f.homeClubId === userClubId;
       return {
         kind: 'league' as const,
-        badgeLabel: `${f.matchday}. Spieltag`,
+        badgeLabel: isHome ? 'Heim' : 'Auswärts',
         badgeClass: 'pill--green',
-        title: `${userLeague.name} · ${f.matchday}. Spieltag`,
+        title: `${f.matchday}. Spieltag`,
+        contextLabel: userLeague.name,
         homeClub: state.clubs[f.homeClubId],
         awayClub: state.clubs[f.awayClubId],
         subLabel: `${f.matchday}. SpT`,
@@ -315,18 +321,20 @@ export function DashboardView({
     }
     if (currentWeekSchedule.friendlyFixture) {
       const f = currentWeekSchedule.friendlyFixture;
+      const isHome = f.homeClubId === userClubId;
       return {
         kind: 'friendly' as const,
-        badgeLabel: 'Testspiel',
+        badgeLabel: isHome ? 'Test · Heim' : 'Test · Auswärts',
         badgeClass: 'pill--neutral',
-        title: `Testspiel · ${weekInfo.weekLabel}`,
+        title: 'Testspiel',
+        contextLabel: weekInfo.weekLabel,
         homeClub: state.clubs[f.homeClubId],
         awayClub: state.clubs[f.awayClubId],
         subLabel: 'Testspiel',
       };
     }
     return null;
-  }, [currentWeekSchedule, state.clubs, state.cup, userLeague.name, weekInfo.weekLabel]);
+  }, [currentWeekSchedule, state.clubs, state.cup, userClubId, userLeague.name, weekInfo.weekLabel]);
 
   const handleConfirmFriendly = () => {
     const oppId = selectedOpponentId || friendlyOpponents[0]?.id;
@@ -339,6 +347,7 @@ export function DashboardView({
     <>
       {/* Slimmer Club Hero Banner */}
       <section className="hero-banner hero-banner--compact">
+        {/* Desktop Club Header (hidden on mobile where .mobile-topbar already shows club/league/KW) */}
         <div className="hero-banner__top">
           <div className="hero-banner__club">
             <ClubCrestFromClub club={userClub} size="md" />
@@ -377,7 +386,28 @@ export function DashboardView({
           </div>
         </div>
 
-        {/* Tight 4-Stat Single Row */}
+        {/* Mobile-Only Compact Status Row (replaces redundant club/league/KW block) */}
+        <div className="hero-banner__mobile-status">
+          <span className="hero-mobile-phase">
+            {state.phase === 'season_end' ? 'Saisonende' : weekInfo.phaseLabel}
+            <span className="hero-mobile-dot" aria-hidden="true">·</span>
+            {userLeague.isAmateur ? 'Amateur' : 'Profi'}
+          </span>
+          <span
+            className={`pill hero-mobile-transfer ${
+              transferStatus.isOpen
+                ? 'hero-transfer-pill--open'
+                : 'hero-transfer-pill--closed'
+            }`}
+          >
+            <ArrowLeftRight size={10} />
+            {transferStatus.isOpen
+              ? `${transferStatus.windowId === 'summer' ? 'WP I' : 'WP II'} offen · ${transferStatus.weeksRemaining} Wo.`
+              : `Fenster zu · ${transferStatus.weeksUntilNext} Wo.`}
+          </span>
+        </div>
+
+        {/* Tight 4-Stat Single Row (4 columns on both desktop and mobile) */}
         <div className="hero-banner__stats hero-banner__stats--tight">
           <div className="hero-stat hero-stat--compact">
             <div className="hero-stat__label">Stimmung</div>
@@ -389,16 +419,16 @@ export function DashboardView({
           </div>
 
           <div className="hero-stat hero-stat--compact">
-            <div className="hero-stat__label">Sportanlage</div>
+            <div className="hero-stat__label">Anlage</div>
             <div className="hero-stat__value tnum">
               {facilityScore.toFixed(1)}
               <span className="hero-stat__unit">/10</span>
             </div>
-            <div className="hero-stat__sub">Anlage &amp; Platz</div>
+            <div className="hero-stat__sub">Sportanlage &amp; Platz</div>
           </div>
 
           <div className="hero-stat hero-stat--compact">
-            <div className="hero-stat__label">Vereinskasse</div>
+            <div className="hero-stat__label">Kasse</div>
             <div className="hero-stat__value tnum">{formatEuro(userClub.cash)}</div>
             <div className="hero-stat__sub">
               {userLeague.isAmateur ? 'Amateurkasse' : 'Laufender Etat'}
@@ -406,7 +436,7 @@ export function DashboardView({
           </div>
 
           <div className="hero-stat hero-stat--compact">
-            <div className="hero-stat__label">Kaderstärke</div>
+            <div className="hero-stat__label">Kader</div>
             <div className="hero-stat__value tnum">Ø {clubRating.toFixed(1)}</div>
             <div className="hero-stat__sub tnum">
               {userClub.players.length} Spieler · #{rank}
@@ -430,7 +460,7 @@ export function DashboardView({
                 className={`tab-btn ${subTab === 'week' ? 'is-active' : ''}`}
                 onClick={() => setSubTab('week')}
               >
-                <Calendar size={14} />
+                <Calendar size={13} />
                 <span>Diese Woche</span>
               </button>
               <button
@@ -440,7 +470,7 @@ export function DashboardView({
                 className={`tab-btn ${subTab === 'table' ? 'is-active' : ''}`}
                 onClick={() => setSubTab('table')}
               >
-                <Trophy size={14} />
+                <Trophy size={13} />
                 <span>Tabelle</span>
                 <span className="dash-tab-badge tnum">#{rank}</span>
               </button>
@@ -451,7 +481,7 @@ export function DashboardView({
                 className={`tab-btn ${subTab === 'news' ? 'is-active' : ''}`}
                 onClick={() => setSubTab('news')}
               >
-                <Newspaper size={14} />
+                <Newspaper size={13} />
                 <span>News</span>
                 {latestNews.length > 0 && (
                   <span className="dash-tab-badge tnum">{latestNews.length}</span>
@@ -462,12 +492,15 @@ export function DashboardView({
             {state.lastWeekSummaries.length > 0 && (
               <button
                 type="button"
-                className="btn btn--ghost btn--sm"
+                className="btn btn--ghost btn--sm dash-report-btn"
                 onClick={onOpenWeeklyReport}
                 title="Letzten Wochenbericht öffnen"
               >
-                <FileText size={14} />
-                <span>Letzter Bericht</span>
+                <FileText size={13} />
+                <span>
+                  <span className="dash-btn-label-full">Letzter Bericht</span>
+                  <span className="dash-btn-label-short">Bericht</span>
+                </span>
               </button>
             )}
           </div>
@@ -476,23 +509,20 @@ export function DashboardView({
           {subTab === 'week' && (
             <div className="dash-week-stack">
               {/* Current Week Match / Break Card */}
-              <section className="card card--compact">
+              <section className="card card--compact dash-week-card">
                 {activeMatch && activeMatch.homeClub && activeMatch.awayClub ? (
                   <>
                     <div className="card__header dash-card-header">
-                      <div>
-                        <h2 className="card__title">
-                          <Calendar size={17} />
-                          {activeMatch.title}
+                      <div className="dash-card-header__main">
+                        <h2 className="card__title dash-match-title">
+                          <Calendar size={15} />
+                          <span>{activeMatch.title}</span>
                         </h2>
-                        <p className="card__subtitle">
-                          {activeMatch.homeClub.stadiumName} ·{' '}
-                          {activeMatch.homeClub.id === userClub.id
-                            ? 'Heimspiel'
-                            : 'Auswärtsspiel'}
+                        <p className="card__subtitle dash-match-sub">
+                          {activeMatch.contextLabel} · {activeMatch.homeClub.stadiumName}
                         </p>
                       </div>
-                      <span className={`pill ${activeMatch.badgeClass}`}>
+                      <span className={`pill dash-match-pill ${activeMatch.badgeClass}`}>
                         {activeMatch.badgeLabel}
                       </span>
                     </div>
@@ -500,20 +530,20 @@ export function DashboardView({
                     <div className="match-preview match-preview--compact">
                       <ClickableTeamButton
                         club={activeMatch.homeClub}
-                        badgeText={`Ø ${getClubAverageRating(activeMatch.homeClub).toFixed(1)} · Heim`}
+                        ratingText={`Ø ${getClubAverageRating(activeMatch.homeClub).toFixed(1)}`}
                         onSelect={setInspectClubId}
                       />
 
                       <div className="match-preview__vs">
                         <span className="match-preview__vs-label">VS</span>
-                        <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        <span className="match-preview__vs-sub">
                           {activeMatch.subLabel}
                         </span>
                       </div>
 
                       <ClickableTeamButton
                         club={activeMatch.awayClub}
-                        badgeText={`Ø ${getClubAverageRating(activeMatch.awayClub).toFixed(1)} · Auswärts`}
+                        ratingText={`Ø ${getClubAverageRating(activeMatch.awayClub).toFixed(1)}`}
                         onSelect={setInspectClubId}
                       />
                     </div>
@@ -523,7 +553,7 @@ export function DashboardView({
                     <div className="break-week-box__top">
                       <div>
                         <div className="break-week-box__title">
-                          <Dumbbell size={17} />
+                          <Dumbbell size={16} />
                           <span>
                             {weekInfo.isSummerBreak
                               ? 'Sommervorbereitung · Trainingswoche'
@@ -545,7 +575,7 @@ export function DashboardView({
                             className="btn btn--secondary btn--sm"
                             onClick={() => setShowFriendlyPicker((v) => !v)}
                           >
-                            <PlusCircle size={15} />
+                            <PlusCircle size={14} />
                             <span>
                               {showFriendlyPicker ? 'Abbrechen' : 'Testspiel abmachen'}
                             </span>
@@ -595,7 +625,7 @@ export function DashboardView({
                 <div className="training-bar">
                   <div className="training-bar__head">
                     <span className="training-bar__label">
-                      <Dumbbell size={14} />
+                      <Dumbbell size={13} />
                       Trainingsfokus
                     </span>
                     <span className="training-bar__hint">{activeFocusMeta.hint}</span>
@@ -626,19 +656,20 @@ export function DashboardView({
                 <div className="action-row dash-action-row">
                   <button
                     type="button"
-                    className="btn btn--primary btn--lg"
+                    className="btn btn--primary btn--lg dash-sim-btn"
                     onClick={onAdvanceWeek}
                   >
-                    <Play size={17} />
-                    Woche simulieren
+                    <Play size={16} />
+                    <span>Woche simulieren</span>
                   </button>
                   <button
                     type="button"
-                    className="btn btn--secondary btn--lg"
+                    className="btn btn--secondary btn--lg dash-multi-btn"
                     onClick={() => setShowMultiWeekModal(true)}
                   >
-                    <FastForward size={17} />
-                    Mehrere Wochen...
+                    <FastForward size={16} />
+                    <span className="dash-btn-label-full">Mehrere Wochen...</span>
+                    <span className="dash-btn-label-short">Mehrere...</span>
                   </button>
                 </div>
               </section>
@@ -652,9 +683,11 @@ export function DashboardView({
                   }`}
                   onClick={() => onNavigate('squad')}
                 >
-                  <HeartPulse size={15} />
+                  <span className="mini-summary-chip__head">
+                    <HeartPulse size={14} />
+                    <strong className="tnum">{injuredPlayers.length}</strong>
+                  </span>
                   <span className="mini-summary-chip__label">Verletzt</span>
-                  <strong className="tnum">{injuredPlayers.length}</strong>
                 </button>
 
                 <button
@@ -664,9 +697,14 @@ export function DashboardView({
                   }`}
                   onClick={() => onNavigate('recruiting')}
                 >
-                  <UserPlus size={15} />
-                  <span className="mini-summary-chip__label">Probetrainings</span>
-                  <strong className="tnum">{state.trialists.length}</strong>
+                  <span className="mini-summary-chip__head">
+                    <UserPlus size={14} />
+                    <strong className="tnum">{state.trialists.length}</strong>
+                  </span>
+                  <span className="mini-summary-chip__label">
+                    <span className="dash-btn-label-full">Probetrainings</span>
+                    <span className="dash-btn-label-short">Probe</span>
+                  </span>
                 </button>
 
                 <button
@@ -676,9 +714,14 @@ export function DashboardView({
                   }`}
                   onClick={() => onNavigate('recruiting')}
                 >
-                  <UserCheck size={15} />
-                  <span className="mini-summary-chip__label">Vorverträge</span>
-                  <strong className="tnum">{state.pendingTransfers.length}</strong>
+                  <span className="mini-summary-chip__head">
+                    <UserCheck size={14} />
+                    <strong className="tnum">{state.pendingTransfers.length}</strong>
+                  </span>
+                  <span className="mini-summary-chip__label">
+                    <span className="dash-btn-label-full">Vorverträge</span>
+                    <span className="dash-btn-label-short">Verträge</span>
+                  </span>
                 </button>
 
                 <button
@@ -686,11 +729,13 @@ export function DashboardView({
                   className="mini-summary-chip"
                   onClick={() => onNavigate('leagues')}
                 >
-                  <Trophy size={15} />
+                  <span className="mini-summary-chip__head">
+                    <Trophy size={14} />
+                    <strong className="tnum">
+                      #{rank} · {userRow ? userRow.points : 0}
+                    </strong>
+                  </span>
                   <span className="mini-summary-chip__label">Liga</span>
-                  <strong className="tnum">
-                    #{rank} · {userRow ? userRow.points : 0} Pkt.
-                  </strong>
                 </button>
               </section>
             </div>

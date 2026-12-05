@@ -73,7 +73,7 @@ const SCOUT_FOCUS_OPTIONS: readonly { value: YouthScoutFocus; label: string }[] 
 ];
 
 const SCOUT_GROUP_OPTIONS: readonly { value: YouthAgeGroup | 'ALL'; label: string }[] = [
-  { value: 'ALL', label: 'Alle Altersklassen' },
+  { value: 'ALL', label: 'Alle' },
   { value: 'U15', label: 'U15' },
   { value: 'U16', label: 'U16' },
   { value: 'U17', label: 'U17' },
@@ -240,18 +240,18 @@ export function YouthAcademyView({
   const isAmateurRule = userLeague.tier >= 4;
 
   return (
-    <div className="ya-root" style={{ gap: 12 }}>
-      {/* Compact Header & Inline Summary Strip */}
+    <div className="ya-root" style={{ gap: 7 }}>
+      {/* Ultra-Compact Header & Inline Metric Pills */}
       <div
         className="section-header"
         style={{
           marginBottom: 0,
           alignItems: 'center',
-          gap: '8px 12px',
+          gap: '4px 8px',
         }}
       >
-        <h1 className="section-title" style={{ margin: 0 }}>
-          Jugendakademie
+        <h1 className="section-title" style={{ margin: 0, fontSize: 18, lineHeight: 1.15 }}>
+          Jugend
         </h1>
 
         <div
@@ -259,47 +259,49 @@ export function YouthAcademyView({
             display: 'flex',
             alignItems: 'center',
             flexWrap: 'wrap',
-            gap: 6,
+            gap: 4,
           }}
         >
-          <span className="pill pill--neutral tnum" title="Ausbaustufe Jugendplatz">
-            <GraduationCap size={12} aria-hidden="true" />
-            Jugendplatz {userClub.facilities.youthPitch}/10
-          </span>
           <span
             className="pill pill--neutral tnum"
-            title={`U15–U19 · ${academy.promotedCount} hochgezogen`}
+            style={{ fontSize: 11, padding: '2px 6px' }}
+            title={`Jugendplatz Stufe ${userClub.facilities.youthPitch}/10`}
           >
-            <Users size={12} aria-hidden="true" />
-            {academyTotals.totalPlayers} Talente
+            <GraduationCap size={11} aria-hidden="true" />
+            {userClub.facilities.youthPitch}/10
           </span>
           <span
             className={`pill tnum ${
               academyTotals.eligiblePlayers > 0 ? 'pill--green' : 'pill--neutral'
             }`}
-            title="Bereit für 1. Mannschaft"
+            style={{ fontSize: 11, padding: '2px 6px' }}
+            title={`${academyTotals.totalPlayers} Talente (U15–U19) · ${academyTotals.eligiblePlayers} debütbereit · ${academy.promotedCount} hochgezogen`}
           >
-            <ShieldCheck size={12} aria-hidden="true" />
-            {academyTotals.eligiblePlayers} Debütbereit
+            <ShieldCheck size={11} aria-hidden="true" />
+            {academyTotals.eligiblePlayers}/{academyTotals.totalPlayers}
           </span>
-          <span className="pill pill--neutral tnum" title={`Scouting ab ${formatEuro(scoutingCost)}`}>
-            <Coins size={12} aria-hidden="true" />
+          <span
+            className="pill pill--neutral tnum"
+            style={{ fontSize: 11, padding: '2px 6px' }}
+            title={`Vereinskasse · Scouting ab ${formatEuro(scoutingCost)}`}
+          >
+            <Coins size={11} aria-hidden="true" />
             {formatEuro(userClub.cash)}
           </span>
           <button
             type="button"
             className={`pill ${isAmateurRule ? 'pill--gold' : 'pill--green'}`}
-            style={{ cursor: 'pointer' }}
+            style={{ cursor: 'pointer', fontSize: 11, padding: '2px 6px' }}
             aria-expanded={showRuleInfo}
             onClick={() => setShowRuleInfo((prev) => !prev)}
-            title="Liga-Debütregel anzeigen"
+            title={`Liga-Debütregel: ${debutRule.regulationName}`}
           >
-            <Scale size={12} aria-hidden="true" />
-            <span>{debutRule.regulationName}</span>
+            <Scale size={11} aria-hidden="true" />
+            <span>{isAmateurRule ? 'BFV' : 'DFB'}</span>
             {showRuleInfo ? (
-              <ChevronUp size={12} aria-hidden="true" />
+              <ChevronUp size={11} aria-hidden="true" />
             ) : (
-              <ChevronDown size={12} aria-hidden="true" />
+              <ChevronDown size={11} aria-hidden="true" />
             )}
           </button>
         </div>
@@ -309,37 +311,50 @@ export function YouthAcademyView({
       {showRuleInfo && (
         <section
           className={`ya-rule-box ${isAmateurRule ? 'ya-rule-box--amateur' : ''}`}
-          style={{ padding: '10px 12px' }}
+          style={{ padding: '8px 10px' }}
           aria-label="Liga-Debütregel"
         >
           <div className="ya-rule-box__body">
             <div className="ya-rule-box__head">
-              <span className="ya-rule-box__title">
+              <span className="ya-rule-box__title" style={{ fontSize: 13 }}>
                 Debütregel · {userLeague.name}
               </span>
-              <span className={`pill ${isAmateurRule ? 'pill--gold' : 'pill--green'}`}>
+              <span
+                className={`pill ${isAmateurRule ? 'pill--gold' : 'pill--green'}`}
+                style={{ fontSize: 10.5, padding: '1px 6px' }}
+              >
                 {debutRule.regulationName}
               </span>
             </div>
-            <p className="ya-rule-box__summary">{debutRule.summary}</p>
+            <p className="ya-rule-box__summary" style={{ fontSize: 12 }}>
+              {debutRule.summary}
+            </p>
             {debutRule.specialNote && (
-              <p className="ya-rule-box__note">{debutRule.specialNote}</p>
+              <p className="ya-rule-box__note" style={{ fontSize: 11.5 }}>
+                {debutRule.specialNote}
+              </p>
             )}
           </div>
         </section>
       )}
 
-      {/* 3 Main Sub-Tabs */}
-      <nav className="ya-subtabs" role="tablist" aria-label="Jugendakademie Bereiche">
+      {/* 3 Compact Sub-Tabs */}
+      <nav
+        className="ya-subtabs"
+        role="tablist"
+        aria-label="Jugendakademie Bereiche"
+        style={{ padding: 3, gap: 4 }}
+      >
         <button
           type="button"
           role="tab"
           aria-selected={activeTab === 'teams'}
           className={`ya-subtab ${activeTab === 'teams' ? 'is-active' : ''}`}
+          style={{ padding: '6px 6px', fontSize: 12.5, gap: 5 }}
           onClick={() => setActiveTab('teams')}
         >
-          <Users size={15} className="ya-subtab__icon" aria-hidden="true" />
-          <span className="ya-subtab__label">Jugendteams</span>
+          <Users size={13} className="ya-subtab__icon" aria-hidden="true" />
+          <span className="ya-subtab__label">Teams</span>
         </button>
 
         <button
@@ -347,9 +362,10 @@ export function YouthAcademyView({
           role="tab"
           aria-selected={activeTab === 'scouting'}
           className={`ya-subtab ${activeTab === 'scouting' ? 'is-active' : ''}`}
+          style={{ padding: '6px 6px', fontSize: 12.5, gap: 5 }}
           onClick={() => setActiveTab('scouting')}
         >
-          <Search size={15} className="ya-subtab__icon" aria-hidden="true" />
+          <Search size={13} className="ya-subtab__icon" aria-hidden="true" />
           <span className="ya-subtab__label">Scouting</span>
           {academy.scoutedProspects.length > 0 && (
             <span className="ya-subtab__badge" title="Entdeckte Talente">
@@ -363,10 +379,11 @@ export function YouthAcademyView({
           role="tab"
           aria-selected={activeTab === 'trials'}
           className={`ya-subtab ${activeTab === 'trials' ? 'is-active' : ''}`}
+          style={{ padding: '6px 6px', fontSize: 12.5, gap: 5 }}
           onClick={() => setActiveTab('trials')}
         >
-          <CalendarCheck size={15} className="ya-subtab__icon" aria-hidden="true" />
-          <span className="ya-subtab__label">Sichtungstage</span>
+          <CalendarCheck size={13} className="ya-subtab__icon" aria-hidden="true" />
+          <span className="ya-subtab__label">Sichtung</span>
           {academy.trialDayCandidates.length > 0 && (
             <span className="ya-subtab__badge" title="Sichtungstag-Kandidaten">
               {academy.trialDayCandidates.length}
@@ -378,8 +395,8 @@ export function YouthAcademyView({
       {/* TAB 1: JUGENDTEAMS (U15–U19) */}
       {activeTab === 'teams' && (
         <>
-          {/* Age Group Pill Selector */}
-          <div className="ya-age-grid" role="group" aria-label="Altersklasse wählen">
+          {/* Compact U15–U19 Selector Pills */}
+          <div className="ya-age-grid" role="group" aria-label="Altersklasse wählen" style={{ gap: 5 }}>
             {groupSummaries.map((item) => {
               const isSelected = selectedGroup === item.group;
               return (
@@ -387,39 +404,79 @@ export function YouthAcademyView({
                   key={item.group}
                   type="button"
                   className={`ya-age-pill ${isSelected ? 'is-active' : ''}`}
+                  style={{ padding: '5px 3px', gap: 1 }}
                   aria-pressed={isSelected}
                   aria-label={`${item.group}: ${item.playerCount} Spieler, Platz ${item.rank}`}
                   onClick={() => setSelectedGroup(item.group)}
                 >
-                  <span className="ya-age-pill__group">{item.group}</span>
-                  <span className="ya-age-pill__meta">
+                  <span className="ya-age-pill__group" style={{ fontSize: 13 }}>
+                    {item.group}
+                  </span>
+                  <span className="ya-age-pill__meta" style={{ fontSize: 10 }}>
                     <span className="ya-age-pill__meta-item">#{item.rank}</span>
                     <span className="ya-age-pill__meta-sep" aria-hidden="true">
                       ·
                     </span>
-                    <span className="ya-age-pill__meta-item">{item.playerCount} Tal.</span>
+                    <span className="ya-age-pill__meta-item">{item.playerCount}</span>
                   </span>
                 </button>
               );
             })}
           </div>
 
-          {/* Compact Youth League Summary Bar */}
-          <section className="card ya-league-card" style={{ padding: '12px 14px', gap: 8 }}>
-            <div className="ya-league-card__head" style={{ alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '4px 10px' }}>
-                <h2 className="card__title" style={{ fontSize: 15 }}>
-                  <Trophy size={15} aria-hidden="true" />
-                  {selectedTeam.league.name}
-                </h2>
-                {userLeagueRow && (
+          {/* Single-Line Compact Youth League Summary Bar */}
+          <section className="card ya-league-card" style={{ padding: '7px 10px', gap: 6 }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+                minWidth: 0,
+              }}
+            >
+              <div
+                className="tnum"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  whiteSpace: 'nowrap',
+                  fontSize: 12.5,
+                }}
+                title={selectedTeam.league.name}
+              >
+                <Trophy size={13} aria-hidden="true" style={{ flexShrink: 0, color: 'var(--brand-accent)' }} />
+                <strong style={{ color: 'var(--text-primary)' }}>{selectedGroup}</strong>
+                <span style={{ color: 'var(--text-muted)' }}>·</span>
+                <span style={{ color: 'var(--text-secondary)', fontWeight: 600 }}>
+                  Platz {userLeagueRank}
+                </span>
+                <span style={{ color: 'var(--text-muted)' }}>·</span>
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  Ø <strong style={{ color: 'var(--text-primary)' }}>{selectedAvgRating.toFixed(1)}</strong>
+                </span>
+                {lastResult && lastResultOutcome && (
                   <span
-                    className="mono"
-                    style={{ fontSize: 12, color: 'var(--text-secondary)', fontWeight: 600 }}
+                    className={`pill mono ${
+                      lastResultOutcome === 'win'
+                        ? 'pill--green'
+                        : lastResultOutcome === 'draw'
+                          ? 'pill--gold'
+                          : 'pill--crimson'
+                    }`}
+                    style={{ fontSize: 10, padding: '0px 5px', lineHeight: 1.45 }}
+                    title={`SpT ${lastResult.matchday}: ${
+                      lastResult.isHome
+                        ? `${userClub.shortName} ${selectedGroup} ${lastResult.userGoals}:${lastResult.opponentGoals} ${lastResult.opponentName}`
+                        : `${lastResult.opponentName} ${lastResult.opponentGoals}:${lastResult.userGoals} ${userClub.shortName} ${selectedGroup}`
+                    }`}
                   >
-                    #{userLeagueRank}/{selectedTeam.league.teams.length} · {userLeagueRow.points}{' '}
-                    Pkt · {userLeagueRow.won}-{userLeagueRow.drawn}-{userLeagueRow.lost} ·{' '}
-                    {userLeagueRow.goalsFor}:{userLeagueRow.goalsAgainst}
+                    {lastResult.isHome
+                      ? `${lastResult.userGoals}:${lastResult.opponentGoals}`
+                      : `${lastResult.opponentGoals}:${lastResult.userGoals}`}
                   </span>
                 )}
               </div>
@@ -427,140 +484,104 @@ export function YouthAcademyView({
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
+                style={{ padding: '3px 8px', fontSize: 11.5, flexShrink: 0 }}
                 aria-expanded={showStandings}
                 onClick={() => setShowStandings((prev) => !prev)}
               >
-                <span>{showStandings ? 'Tabelle zu' : 'Tabelle'}</span>
-                {showStandings ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                <span>Tabelle</span>
+                {showStandings ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
               </button>
             </div>
 
-            {/* Compact Last Match Inline Strip */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                flexWrap: 'wrap',
-                gap: 6,
-                fontSize: 12.5,
-                color: 'var(--text-secondary)',
-                paddingTop: 6,
-                borderTop: '1px solid var(--border-subtle)',
-              }}
-            >
-              {lastResult ? (
-                <>
-                  <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                    <span style={{ color: 'var(--text-muted)', fontWeight: 600 }}>
-                      SpT {lastResult.matchday}:
-                    </span>
-                    <span style={{ color: 'var(--text-primary)', fontWeight: 600 }}>
-                      {lastResult.isHome ? (
-                        <>
-                          {userClub.shortName} {selectedGroup}{' '}
-                          <span className="mono">
-                            {lastResult.userGoals}:{lastResult.opponentGoals}
-                          </span>{' '}
-                          {lastResult.opponentName}
-                        </>
-                      ) : (
-                        <>
-                          {lastResult.opponentName}{' '}
-                          <span className="mono">
-                            {lastResult.opponentGoals}:{lastResult.userGoals}
-                          </span>{' '}
-                          {userClub.shortName} {selectedGroup}
-                        </>
-                      )}
-                    </span>
-                    {lastResult.scorers.length > 0 && (
-                      <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-                        (Tore: {lastResult.scorers.join(', ')})
+            {/* Expandable Compact Youth League Table & Last Match Detail */}
+            {showStandings && (
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 4,
+                    fontSize: 11.5,
+                    color: 'var(--text-secondary)',
+                    paddingTop: 5,
+                    borderTop: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>
+                    {selectedTeam.league.name}
+                    {userLeagueRow && (
+                      <span className="mono" style={{ fontWeight: 500, color: 'var(--text-secondary)' }}>
+                        {' '}· {userLeagueRow.points} Pkt ({userLeagueRow.won}-{userLeagueRow.drawn}-{userLeagueRow.lost})
                       </span>
                     )}
-                  </div>
-                  {lastResultOutcome && (
-                    <span
-                      className={`pill ${
-                        lastResultOutcome === 'win'
-                          ? 'pill--green'
-                          : lastResultOutcome === 'draw'
-                            ? 'pill--gold'
-                            : 'pill--crimson'
-                      }`}
-                      style={{ fontSize: 11, padding: '1px 7px' }}
-                    >
-                      {lastResultOutcome === 'win'
-                        ? 'Sieg'
-                        : lastResultOutcome === 'draw'
-                          ? 'Remis'
-                          : 'Niederlage'}
+                  </span>
+                  {lastResult && (
+                    <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                      SpT {lastResult.matchday}:{' '}
+                      {lastResult.isHome
+                        ? `${userClub.shortName} ${lastResult.userGoals}:${lastResult.opponentGoals} ${lastResult.opponentName}`
+                        : `${lastResult.opponentName} ${lastResult.opponentGoals}:${lastResult.userGoals} ${userClub.shortName}`}
+                      {lastResult.scorers.length > 0 ? ` (${lastResult.scorers.join(', ')})` : ''}
                     </span>
                   )}
-                </>
-              ) : (
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-                  Noch kein Jugendspiel absolviert – startet am nächsten Ligaspieltag.
-                </span>
-              )}
-            </div>
+                </div>
 
-            {/* Expandable Compact Youth League Table */}
-            {showStandings && (
-              <div className="ya-standings-wrap" style={{ margin: '4px -14px -12px' }}>
-                <table className="ya-standings-table">
-                  <thead>
-                    <tr>
-                      <th className="col-rank">#</th>
-                      <th className="col-team">Mannschaft</th>
-                      <th className="col-num">Sp</th>
-                      <th className="col-wide hide-mobile">S/U/N</th>
-                      <th className="col-wide hide-mobile">Tore</th>
-                      <th className="col-num">TD</th>
-                      <th className="col-num">Pkt</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {selectedTeam.league.teams.map((row, idx) => {
-                      const gd = row.goalsFor - row.goalsAgainst;
-                      const gdText = gd > 0 ? `+${gd}` : `${gd}`;
-                      return (
-                        <tr
-                          key={row.teamId}
-                          className={row.isUserTeam ? 'is-user-team' : undefined}
-                        >
-                          <td className="col-rank">{idx + 1}</td>
-                          <td className="col-team" title={row.name}>
-                            {row.name}
-                          </td>
-                          <td className="col-num">{row.played}</td>
-                          <td className="col-wide hide-mobile">
-                            {row.won}/{row.drawn}/{row.lost}
-                          </td>
-                          <td className="col-wide hide-mobile">
-                            {row.goalsFor}:{row.goalsAgainst}
-                          </td>
-                          <td className="col-num">{gdText}</td>
-                          <td className="col-num">{row.points}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
+                <div className="ya-standings-wrap" style={{ margin: '2px -10px -7px' }}>
+                  <table className="ya-standings-table">
+                    <thead>
+                      <tr>
+                        <th className="col-rank">#</th>
+                        <th className="col-team">Mannschaft</th>
+                        <th className="col-num">Sp</th>
+                        <th className="col-wide hide-mobile">S/U/N</th>
+                        <th className="col-wide hide-mobile">Tore</th>
+                        <th className="col-num">TD</th>
+                        <th className="col-num">Pkt</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {selectedTeam.league.teams.map((row, idx) => {
+                        const gd = row.goalsFor - row.goalsAgainst;
+                        const gdText = gd > 0 ? `+${gd}` : `${gd}`;
+                        return (
+                          <tr
+                            key={row.teamId}
+                            className={row.isUserTeam ? 'is-user-team' : undefined}
+                          >
+                            <td className="col-rank">{idx + 1}</td>
+                            <td className="col-team" title={row.name}>
+                              {row.name}
+                            </td>
+                            <td className="col-num">{row.played}</td>
+                            <td className="col-wide hide-mobile">
+                              {row.won}/{row.drawn}/{row.lost}
+                            </td>
+                            <td className="col-wide hide-mobile">
+                              {row.goalsFor}:{row.goalsAgainst}
+                            </td>
+                            <td className="col-num">{gdText}</td>
+                            <td className="col-num">{row.points}</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
             )}
           </section>
 
           {/* Youth Squad List */}
           <section className="card card--flush">
-            <div className="ya-list-header">
-              <div className="card__title">
-                <Users size={17} aria-hidden="true" />
-                {selectedGroup}-Kader ({sortedPlayers.length} Spieler)
+            <div className="ya-list-header" style={{ padding: '7px 12px' }}>
+              <div className="card__title" style={{ fontSize: 13.5 }}>
+                <Users size={15} aria-hidden="true" />
+                {selectedGroup}-Kader ({sortedPlayers.length})
               </div>
-              <span className="pill pill--neutral">
-                Ø Stärke {selectedAvgRating.toFixed(1)}
+              <span className="pill pill--neutral tnum" style={{ fontSize: 11, padding: '1px 7px' }}>
+                Ø {selectedAvgRating.toFixed(1)}
               </span>
             </div>
 
@@ -821,61 +842,61 @@ export function YouthAcademyView({
       {/* TAB 2: JUGENDSCOUTING */}
       {activeTab === 'scouting' && (
         <>
-          <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
-              <h2 className="card__title">
-                <Search size={17} aria-hidden="true" />
-                Regionales Jugendscouting
+          <section
+            className="card"
+            style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 9 }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <h2 className="card__title" style={{ fontSize: 14.5 }}>
+                <Search size={15} aria-hidden="true" />
+                Jugendscouting
               </h2>
-              <p className="card__subtitle">
-                Schicke deinen Jugendscout auf die umliegenden Sportplätze. Nach{' '}
-                {YOUTH_SCOUTING_DURATION_MATCHDAYS} Spieltagen legt er dir entdeckte Talente vor.
-              </p>
+              <span className="pill pill--neutral tnum" style={{ fontSize: 11, padding: '1px 7px' }}>
+                {YOUTH_SCOUTING_DURATION_MATCHDAYS} SpT · {formatEuro(scoutingCost)}
+              </span>
             </div>
 
             {academy.activeScouting ? (
-              <div className="ya-active-mission">
+              <div className="ya-active-mission" style={{ padding: '9px 10px', gap: 6 }}>
                 <div className="ya-active-mission__top">
                   <div>
-                    <div className="ya-active-mission__title">
+                    <div className="ya-active-mission__title" style={{ fontSize: 13.5 }}>
                       Scouting-Auftrag läuft
                     </div>
-                    <p className="ya-rule-box__note">
-                      Bericht trifft ab Spieltag{' '}
+                    <p className="ya-rule-box__note" style={{ fontSize: 11.5 }}>
+                      Bericht ab SpT{' '}
                       <strong className="mono">
                         {academy.activeScouting.completesAtMatchday}
                       </strong>
-                      {scoutingTargetWeekLabel ? ` (${scoutingTargetWeekLabel})` : ''} ein.
+                      {scoutingTargetWeekLabel ? ` (${scoutingTargetWeekLabel})` : ''}
                     </p>
                   </div>
-                  <span className="pill pill--green">
+                  <span className="pill pill--green" style={{ fontSize: 11, padding: '1px 7px' }}>
                     {scoutingRemainingMatchdays <= 0
                       ? 'Trifft bald ein'
-                      : `Noch ${scoutingRemainingMatchdays} ${
-                          scoutingRemainingMatchdays === 1 ? 'Spieltag' : 'Spieltage'
-                        }`}
+                      : `Noch ${scoutingRemainingMatchdays} SpT`}
                   </span>
                 </div>
 
                 <div className="ya-active-mission__meta">
-                  <span className="pill pill--neutral">
+                  <span className="pill pill--neutral" style={{ fontSize: 11, padding: '1px 7px' }}>
                     Fokus:{' '}
                     {academy.activeScouting.focus === 'ALL'
-                      ? 'Alle Positionen'
+                      ? 'Alle Pos.'
                       : academy.activeScouting.focus}
                   </span>
-                  <span className="pill pill--neutral">
+                  <span className="pill pill--neutral" style={{ fontSize: 11, padding: '1px 7px' }}>
                     Ziel:{' '}
                     {academy.activeScouting.targetGroup === 'ALL'
-                      ? 'Alle Altersklassen'
+                      ? 'Alle'
                       : academy.activeScouting.targetGroup}
                   </span>
-                  <span className="pill pill--neutral">
-                    Kosten: {formatEuro(academy.activeScouting.cost)}
+                  <span className="pill pill--neutral tnum" style={{ fontSize: 11, padding: '1px 7px' }}>
+                    {formatEuro(academy.activeScouting.cost)}
                   </span>
                 </div>
 
-                <div className="meter" aria-hidden="true">
+                <div className="meter" style={{ height: 5 }} aria-hidden="true">
                   <div
                     className="meter__fill"
                     style={{ width: `${scoutingProgressPct}%` }}
@@ -884,14 +905,17 @@ export function YouthAcademyView({
               </div>
             ) : (
               <>
-                <div className="ya-form-group">
-                  <span className="ya-form-label">Positionsfokus</span>
-                  <div className="ya-choice-row" role="group" aria-label="Positionsfokus">
+                <div className="ya-form-group" style={{ gap: 4 }}>
+                  <span className="ya-form-label" style={{ fontSize: 11 }}>
+                    Positionsfokus
+                  </span>
+                  <div className="ya-choice-row" style={{ gap: 4 }} role="group" aria-label="Positionsfokus">
                     {SCOUT_FOCUS_OPTIONS.map((opt) => (
                       <button
                         key={opt.value}
                         type="button"
                         className={`ya-choice-btn ${scoutFocus === opt.value ? 'is-active' : ''}`}
+                        style={{ padding: '5px 8px', fontSize: 11.5 }}
                         aria-pressed={scoutFocus === opt.value}
                         onClick={() => setScoutFocus(opt.value)}
                       >
@@ -901,9 +925,11 @@ export function YouthAcademyView({
                   </div>
                 </div>
 
-                <div className="ya-form-group">
-                  <span className="ya-form-label">Ziel-Altersklasse</span>
-                  <div className="ya-choice-row" role="group" aria-label="Ziel-Altersklasse">
+                <div className="ya-form-group" style={{ gap: 4 }}>
+                  <span className="ya-form-label" style={{ fontSize: 11 }}>
+                    Altersklasse
+                  </span>
+                  <div className="ya-choice-row" style={{ gap: 4 }} role="group" aria-label="Ziel-Altersklasse">
                     {SCOUT_GROUP_OPTIONS.map((opt) => (
                       <button
                         key={opt.value}
@@ -911,6 +937,7 @@ export function YouthAcademyView({
                         className={`ya-choice-btn ${
                           scoutTargetGroup === opt.value ? 'is-active' : ''
                         }`}
+                        style={{ padding: '5px 8px', fontSize: 11.5 }}
                         aria-pressed={scoutTargetGroup === opt.value}
                         onClick={() => setScoutTargetGroup(opt.value)}
                       >
@@ -920,34 +947,41 @@ export function YouthAcademyView({
                   </div>
                 </div>
 
-                <div className="ya-action-bar">
-                  <div className="ya-cost-summary">
-                    <span className="ya-cost-summary__amount tnum">
-                      {formatEuro(scoutingCost)}
-                    </span>
-                    <span className="ya-cost-summary__meta">
-                      Dauer: {YOUTH_SCOUTING_DURATION_MATCHDAYS} Spieltage · Kasse:{' '}
-                      {formatEuro(userClub.cash)}
+                <div
+                  className="ya-action-bar"
+                  style={{
+                    paddingTop: 6,
+                    gap: 8,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div className="ya-cost-summary" style={{ gap: 1 }}>
+                    <span className="ya-cost-summary__meta" style={{ fontSize: 11.5 }}>
+                      Kosten <strong className="tnum">{formatEuro(scoutingCost)}</strong> · Kasse{' '}
+                      <span className="tnum">{formatEuro(userClub.cash)}</span>
                     </span>
                     {state.phase === 'season_end' && (
-                      <span className="ya-warning-text">
-                        Am Saisonende kann kein neues Scouting gestartet werden.
+                      <span className="ya-warning-text" style={{ fontSize: 11 }}>
+                        Am Saisonende nicht möglich.
                       </span>
                     )}
                     {state.phase !== 'season_end' && userClub.cash < scoutingCost && (
-                      <span className="ya-warning-text">
-                        Nicht genug Geld in der Vereinskasse.
+                      <span className="ya-warning-text" style={{ fontSize: 11 }}>
+                        Nicht genug Geld in der Kasse.
                       </span>
                     )}
                   </div>
 
                   <button
                     type="button"
-                    className="btn btn--primary"
+                    className="btn btn--primary btn--sm"
                     disabled={!canStartScouting}
                     onClick={() => onStartYouthScouting(scoutFocus, scoutTargetGroup)}
                   >
-                    <Search size={15} aria-hidden="true" />
+                    <Search size={14} aria-hidden="true" />
                     <span>Scouting starten</span>
                   </button>
                 </div>
@@ -957,19 +991,18 @@ export function YouthAcademyView({
 
           {/* Scouted Prospects List */}
           <section className="card card--flush">
-            <div className="ya-list-header">
-              <div className="card__title">
-                <Sparkles size={17} aria-hidden="true" />
+            <div className="ya-list-header" style={{ padding: '8px 12px' }}>
+              <div className="card__title" style={{ fontSize: 13.5 }}>
+                <Sparkles size={15} aria-hidden="true" />
                 Entdeckte Talente ({academy.scoutedProspects.length})
               </div>
             </div>
 
             {academy.scoutedProspects.length === 0 ? (
-              <div className="ya-empty-state">
-                <Search size={24} aria-hidden="true" />
-                <p>
-                  Derzeit liegen keine gescouteten Talente vor. Starte einen Scouting-Auftrag, um
-                  Nachwuchsspieler in deiner Region zu entdecken.
+              <div className="ya-empty-state" style={{ padding: '14px 12px', gap: 6, fontSize: 12 }}>
+                <Search size={18} aria-hidden="true" />
+                <p style={{ margin: 0 }}>
+                  Noch keine Talente entdeckt. Starte einen Scouting-Auftrag für deine Region.
                 </p>
               </div>
             ) : (
@@ -1040,83 +1073,108 @@ export function YouthAcademyView({
       {/* TAB 3: SICHTUNGSTAGE */}
       {activeTab === 'trials' && (
         <>
-          <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            <div>
-              <h2 className="card__title">
-                <CalendarCheck size={17} aria-hidden="true" />
-                Offener Sichtungstag
+          <section
+            className="card"
+            style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 9 }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <h2 className="card__title" style={{ fontSize: 14.5 }}>
+                <CalendarCheck size={15} aria-hidden="true" />
+                Sichtungstag
               </h2>
-              <p className="card__subtitle">
-                Lade Jugendspieler aus der Region zum Probetraining ein. Die Qualität der
-                Kandidaten hängt direkt vom Ausbau deines Jugendplatzes (Stufe{' '}
-                {userClub.facilities.youthPitch}/10) und deiner Vereinsreputation (
-                {userClub.reputation}/100) ab.
-              </p>
+              <span className="pill pill--neutral tnum" style={{ fontSize: 11, padding: '1px 7px' }}>
+                Platz {userClub.facilities.youthPitch}/10 · Ruf {userClub.reputation}
+              </span>
             </div>
 
-            <div className="ya-trial-metrics">
-              <div className="ya-mini-stat">
-                <div className="ya-mini-stat__label">Verbleibend (Saison)</div>
-                <div className="ya-mini-stat__value tnum">
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                gap: 6,
+              }}
+            >
+              <div className="ya-mini-stat" style={{ padding: '6px 8px' }}>
+                <div className="ya-mini-stat__label" style={{ fontSize: 10 }}>
+                  Saison
+                </div>
+                <div className="ya-mini-stat__value tnum" style={{ fontSize: 14 }}>
                   {trialCheck.remainingThisSeason} / {MAX_TRIAL_DAYS_PER_SEASON}
                 </div>
               </div>
-              <div className="ya-mini-stat">
-                <div className="ya-mini-stat__label">Kosten</div>
-                <div className="ya-mini-stat__value tnum">{formatEuro(trialDayCost)}</div>
+              <div className="ya-mini-stat" style={{ padding: '6px 8px' }}>
+                <div className="ya-mini-stat__label" style={{ fontSize: 10 }}>
+                  Kosten
+                </div>
+                <div className="ya-mini-stat__value tnum" style={{ fontSize: 14 }}>
+                  {formatEuro(trialDayCost)}
+                </div>
               </div>
-              <div className="ya-mini-stat">
-                <div className="ya-mini-stat__label">Status / Cooldown</div>
-                <div className="ya-mini-stat__value" style={{ fontSize: 14 }}>
+              <div className="ya-mini-stat" style={{ padding: '6px 8px' }}>
+                <div className="ya-mini-stat__label" style={{ fontSize: 10 }}>
+                  Status
+                </div>
+                <div className="ya-mini-stat__value" style={{ fontSize: 12.5 }}>
                   {trialCheck.allowed
-                    ? 'Sofort möglich'
+                    ? 'Bereit'
                     : trialCheck.cooldownRemaining > 0
-                      ? `Noch ${trialCheck.cooldownRemaining} SpT${
+                      ? `${trialCheck.cooldownRemaining} SpT${
                           trialNextWeekLabel ? ` (${trialNextWeekLabel})` : ''
                         }`
-                      : 'Nicht verfügbar'}
+                      : 'Gesperrt'}
                 </div>
               </div>
             </div>
 
-            <div className="ya-action-bar">
+            <div
+              className="ya-action-bar"
+              style={{
+                paddingTop: 4,
+                gap: 8,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+              }}
+            >
               <div className="ya-cost-summary">
-                <span className="ya-cost-summary__meta">
-                  Jugendplatz Stufe {userClub.facilities.youthPitch}/10 · Reputation{' '}
-                  {userClub.reputation}
-                </span>
-                {!trialCheck.allowed && trialCheck.reason && (
-                  <span className="ya-warning-text">{trialCheck.reason}</span>
+                {!trialCheck.allowed && trialCheck.reason ? (
+                  <span className="ya-warning-text" style={{ fontSize: 11.5 }}>
+                    {trialCheck.reason}
+                  </span>
+                ) : (
+                  <span className="ya-cost-summary__meta" style={{ fontSize: 11.5 }}>
+                    Testet mehrere regionale Talente direkt.
+                  </span>
                 )}
               </div>
 
               <button
                 type="button"
-                className="btn btn--gold"
+                className="btn btn--gold btn--sm"
                 disabled={!trialCheck.allowed}
                 onClick={onOrganizeTrialDay}
               >
-                <CalendarCheck size={15} aria-hidden="true" />
-                <span>Sichtungstag veranstalten</span>
+                <CalendarCheck size={14} aria-hidden="true" />
+                <span>Veranstalten</span>
               </button>
             </div>
           </section>
 
           {/* Trial Day Candidates List */}
           <section className="card card--flush">
-            <div className="ya-list-header">
-              <div className="card__title">
-                <UserPlus size={17} aria-hidden="true" />
-                Sichtungstag-Kandidaten ({academy.trialDayCandidates.length})
+            <div className="ya-list-header" style={{ padding: '8px 12px' }}>
+              <div className="card__title" style={{ fontSize: 13.5 }}>
+                <UserPlus size={15} aria-hidden="true" />
+                Kandidaten ({academy.trialDayCandidates.length})
               </div>
             </div>
 
             {academy.trialDayCandidates.length === 0 ? (
-              <div className="ya-empty-state">
-                <CalendarCheck size={24} aria-hidden="true" />
-                <p>
-                  Aktuell gibt es keine offenen Sichtungstag-Kandidaten. Veranstalte einen
-                  Sichtungstag, um direkt mehrere Jugendtalente zu testen.
+              <div className="ya-empty-state" style={{ padding: '14px 12px', gap: 6, fontSize: 12 }}>
+                <CalendarCheck size={18} aria-hidden="true" />
+                <p style={{ margin: 0 }}>
+                  Keine offenen Kandidaten. Veranstalte einen Sichtungstag für neue Talente.
                 </p>
               </div>
             ) : (

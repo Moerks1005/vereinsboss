@@ -5,8 +5,8 @@
 
 /* --- Slimmer Hero Banner --- */
 .hero-banner--compact {
-  padding: 15px 18px;
-  gap: 12px;
+  padding: 14px 18px;
+  gap: 10px;
 }
 
 .hero-banner--compact .hero-banner__top {
@@ -27,6 +27,10 @@
   margin-top: 4px;
   gap: 6px;
   font-size: 12px;
+}
+
+.hero-banner__mobile-status {
+  display: none;
 }
 
 .hero-banner__phase {
@@ -88,6 +92,11 @@
   text-overflow: ellipsis;
 }
 
+/* --- Responsive Label Helpers --- */
+.dash-btn-label-short {
+  display: none;
+}
+
 /* --- Dashboard Sub-Tabs --- */
 .dash-subtabs-bar {
   display: flex;
@@ -105,7 +114,8 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 13px;
+  padding: 6px 12px;
+  font-size: 12.5px;
 }
 
 .dash-tab-badge {
@@ -126,44 +136,106 @@
 .dash-week-stack {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
 }
 
 .dash-card-header {
-  margin-bottom: 10px;
+  margin-bottom: 8px;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.dash-card-header__main {
+  min-width: 0;
+  flex: 1;
+}
+
+.dash-match-title {
+  font-size: 15.5px;
+  gap: 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-match-sub {
+  font-size: 12px;
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dash-match-pill {
+  flex-shrink: 0;
+  font-size: 11px;
+  padding: 2px 9px;
 }
 
 .match-preview--compact {
-  padding: 10px 6px;
-  margin-bottom: 4px;
+  padding: 8px 6px;
+  margin-bottom: 0;
+  gap: 8px;
+}
+
+.match-preview--compact .match-preview__team--clickable {
+  padding: 6px 6px;
+  gap: 4px;
+}
+
+.match-preview__team-meta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.match-preview__rating {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  padding: 1px 7px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.match-preview__vs-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .dash-action-row {
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 /* --- Break Week & Friendly Picker --- */
 .break-week-box {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 4px 0 8px;
+  gap: 10px;
+  padding: 2px 0 6px;
 }
 
 .break-week-box__top {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
 .break-week-box__title {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   font-family: var(--font-display);
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 700;
   color: var(--text-primary);
 }
@@ -172,7 +244,7 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 12px;
+  padding: 9px 11px;
   border-radius: var(--radius-md);
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
@@ -193,8 +265,8 @@
 
 .friendly-picker__select {
   flex: 1;
-  min-width: 200px;
-  padding: 7px 10px;
+  min-width: 180px;
+  padding: 6px 9px;
   border-radius: 8px;
   border: 1px solid var(--border-strong);
   background: var(--bg-surface);
@@ -204,12 +276,12 @@
 
 /* --- Training Focus Selector --- */
 .training-bar {
-  margin-top: 10px;
-  padding-top: 12px;
+  margin-top: 9px;
+  padding-top: 9px;
   border-top: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
 }
 
 .training-bar__head {
@@ -217,21 +289,26 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 
 .training-bar__label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12.5px;
+  gap: 5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--text-primary);
+  flex-shrink: 0;
 }
 
 .training-bar__hint {
-  font-size: 12px;
+  font-size: 11.5px;
   color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
 }
 
 .training-bar__segmented {
@@ -241,9 +318,12 @@
 }
 
 .training-bar__segmented .segmented__btn {
-  padding: 6px 8px;
-  font-size: 12.5px;
+  padding: 6px 6px;
+  font-size: 12px;
   text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* --- Compact Mini-Summary Bar --- */
@@ -257,7 +337,7 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  padding: 9px 11px;
+  padding: 8px 11px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: var(--bg-surface);
@@ -272,6 +352,10 @@
   background: var(--bg-hover);
 }
 
+.mini-summary-chip__head {
+  display: contents;
+}
+
 .mini-summary-chip__label {
   flex: 1;
   min-width: 0;
@@ -281,6 +365,7 @@
 }
 
 .mini-summary-chip strong {
+  order: 2;
   color: var(--text-primary);
   font-size: 13px;
   font-weight: 700;
@@ -862,26 +947,264 @@
 }
 
 /* --- Responsive Tweaks --- */
-@media (max-width: 680px) {
+@media (max-width: 860px) {
+  /* Mobile topbar already shows club crest, name, league, season, and KW */
   .hero-banner--compact {
-    padding: 13px 14px;
+    padding: 8px 10px;
+    gap: 6px;
+    border-radius: 12px;
   }
 
-  .hero-banner__phase,
-  .hero-banner__week {
-    text-align: left;
+  .hero-banner--compact .hero-banner__top {
+    display: none;
+  }
+
+  .hero-banner__mobile-status {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-height: 20px;
+  }
+
+  .hero-mobile-phase {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.88);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hero-mobile-dot {
+    margin: 0 5px;
+    opacity: 0.55;
+  }
+
+  .hero-mobile-transfer {
+    padding: 1px 7px;
+    font-size: 10.5px;
+    gap: 4px;
+    flex-shrink: 0;
   }
 
   .hero-banner__stats--tight {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .hero-stat--compact {
+    padding: 5px 4px;
+    border-radius: 7px;
+    text-align: center;
+  }
+
+  .hero-stat--compact .hero-stat__label {
+    font-size: 9.5px;
+    letter-spacing: 0.02em;
+    line-height: 1.15;
+  }
+
+  .hero-stat--compact .hero-stat__value {
+    font-size: 13px;
+    margin-top: 1px;
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .hero-stat--compact .hero-stat__unit,
+  .hero-stat--compact .hero-stat__sub {
+    display: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .dash-btn-label-full {
+    display: none;
+  }
+
+  .dash-btn-label-short {
+    display: inline;
+  }
+
+  .dash-subtabs-bar {
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .dash-subtabs-bar .tabs-bar {
+    gap: 5px;
+    min-width: 0;
+    flex: 1;
+  }
+
+  .dash-subtabs-bar .tab-btn {
+    padding: 6px 9px;
+    font-size: 12px;
+    gap: 4px;
+  }
+
+  .dash-tab-badge {
+    font-size: 10.5px;
+    padding: 0 5px;
+  }
+
+  .dash-report-btn {
+    padding: 5px 8px;
+    font-size: 11.5px;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .dash-week-stack {
+    gap: 8px;
+  }
+
+  .dash-week-card {
+    padding: 10px 11px;
+  }
+
+  .dash-card-header {
+    margin-bottom: 6px;
+    gap: 8px;
+  }
+
+  .dash-match-title {
+    font-size: 14px;
+  }
+
+  .dash-match-sub {
+    font-size: 11.5px;
+  }
+
+  .dash-match-pill {
+    font-size: 10.5px;
+    padding: 2px 7px;
+  }
+
+  .match-preview--compact {
+    padding: 6px 4px;
+    gap: 4px;
+  }
+
+  .match-preview--compact .crest--sm {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px 6px 10px 10px;
+  }
+
+  .match-preview--compact .crest--sm .crest__text {
+    font-size: 9px;
+  }
+
+  .match-preview--compact .match-preview__team--clickable {
+    padding: 4px 2px;
+    gap: 3px;
+  }
+
+  .match-preview--compact .match-preview__team-name {
+    font-size: 12.5px;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .match-preview__rating {
+    font-size: 10.5px;
+    padding: 1px 5px;
+  }
+
+  .match-preview__hint-text {
+    display: none;
+  }
+
+  .match-preview--compact .match-preview__vs {
+    gap: 2px;
+    padding: 0 2px;
+  }
+
+  .match-preview--compact .match-preview__vs-label {
+    font-size: 12px;
+  }
+
+  .match-preview__vs-sub {
+    font-size: 10px;
+  }
+
+  .training-bar {
+    margin-top: 7px;
+    padding-top: 7px;
+    gap: 5px;
+  }
+
+  .training-bar__label {
+    font-size: 11.5px;
+  }
+
+  .training-bar__hint {
+    font-size: 11px;
   }
 
   .training-bar__segmented {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .training-bar__segmented .segmented__btn {
+    padding: 6px 3px;
+    font-size: 11px;
+  }
+
+  .dash-action-row {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .dash-action-row .btn {
+    width: 100%;
+    padding: 9px 10px;
+    font-size: 13px;
+    gap: 6px;
+    min-width: 0;
   }
 
   .mini-summary-bar {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .mini-summary-chip {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    padding: 6px 4px;
+    text-align: center;
+    border-radius: 10px;
+  }
+
+  .mini-summary-chip__head {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .mini-summary-chip strong {
+    order: 0;
+    font-size: 12px;
+  }
+
+  .mini-summary-chip__label {
+    flex: none;
+    font-size: 10px;
+    line-height: 1.1;
+    max-width: 100%;
   }
 
   .report-kpi-row {

@@ -45,22 +45,22 @@ const TEAM_EVENTS: {
     id: 'stammtisch',
     title: 'Mannschaftsabend',
     cost: 180,
-    desc: 'Geselliger Abend im Vereinsheim nach dem Donnerstagstraining.',
-    effect: '+3 Teamstimmung',
+    desc: 'Geselliger Abend im Vereinsheim nach dem Training.',
+    effect: '+3 Stimmung',
   },
   {
     id: 'vereinsfest',
     title: 'Vereinsfest',
     cost: 480,
-    desc: 'Dorffest & Saison-Grillabend für Spieler, Familien und Anhänger.',
-    effect: '+5 Teamstimmung',
+    desc: 'Dorffest & Grillabend für Team, Familien & Fans.',
+    effect: '+5 Stimmung',
   },
   {
     id: 'trainingslager',
     title: 'Trainingslager',
     cost: 1200,
-    desc: 'Dreitägiges Wochenende für taktischen Feinschliff & Teamgeist.',
-    effect: '+8 Teamstimmung, +2 Form',
+    desc: 'Wochenende für Taktik-Feinschliff & Teamgeist.',
+    effect: '+8 Stimmung, +2 Form',
   },
 ];
 
@@ -72,6 +72,24 @@ const FACILITY_KEYS: FacilityKey[] = [
   'trainingGear',
   'youthPitch',
 ];
+
+const FACILITY_SHORT_LABEL: Record<FacilityKey, string> = {
+  pitch: 'Rasenplatz',
+  floodlights: 'Flutlicht',
+  dressingRooms: 'Kabinen',
+  clubhouse: 'Vereinsheim',
+  trainingGear: 'Training',
+  youthPitch: 'Jugendplatz',
+};
+
+const FACILITY_SHORT_EFFECT: Record<FacilityKey, string> = {
+  pitch: 'Platz & weniger Verletz.',
+  floodlights: 'Abendtraining & Spiele',
+  dressingRooms: 'Attraktivität für Neue',
+  clubhouse: 'Einnahmen & Stimmung',
+  trainingGear: 'Spielerentwicklung',
+  youthPitch: 'Jugend-Talente & -Niveau',
+};
 
 export function ClubView({
   state,
@@ -146,17 +164,17 @@ export function ClubView({
 
   return (
     <>
-      {/* Compact Top Header Row */}
+      {/* Ultra-Compact Top Header Row */}
       <div
         className="section-header"
         style={{
           marginBottom: 0,
           alignItems: 'center',
-          gap: '8px 14px',
+          gap: '4px 10px',
         }}
       >
-        <h1 className="section-title" style={{ margin: 0 }}>
-          Verein &amp; Sportplatz
+        <h1 className="section-title" style={{ margin: 0, fontSize: 18, lineHeight: 1.15 }}>
+          Verein
         </h1>
 
         <div
@@ -164,30 +182,31 @@ export function ClubView({
             display: 'flex',
             alignItems: 'center',
             flexWrap: 'wrap',
-            gap: 6,
+            gap: 5,
           }}
         >
-          <span className="pill pill--green tnum" title="Vereinskasse">
-            <Coins size={13} aria-hidden="true" />
+          <span
+            className="pill pill--green tnum"
+            style={{ fontSize: 11.5, padding: '2px 8px' }}
+            title="Vereinskasse"
+          >
+            <Coins size={12} aria-hidden="true" />
             {formatEuro(userClub.cash)}
-          </span>
-          <span className="pill pill--neutral tnum" title="Heimstätte">
-            <MapPin size={13} aria-hidden="true" />
-            {userClub.stadiumName} ({userClub.stadiumCapacity.toLocaleString('de-DE')})
           </span>
           <span
             className={`pill tnum ${
               facilityScore >= leagueAvgFacility ? 'pill--green' : 'pill--gold'
             }`}
-            title={`Liga-Durchschnitt: ${leagueAvgFacility.toFixed(1)} / 10`}
+            style={{ fontSize: 11.5, padding: '2px 8px' }}
+            title={`Heimstätte: ${userClub.stadiumName} (${userClub.stadiumCapacity.toLocaleString('de-DE')}) · Liga-Ø ${leagueAvgFacility.toFixed(1)}/10`}
           >
-            <Wrench size={13} aria-hidden="true" />
+            <Wrench size={12} aria-hidden="true" />
             Anlage {facilityScore.toFixed(1)}/10
           </span>
         </div>
       </div>
 
-      {/* Compact Sub-Tabs */}
+      {/* Compact 3 Sub-Tabs */}
       <nav
         className="segmented"
         role="tablist"
@@ -207,13 +226,14 @@ export function ClubView({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 6,
-            padding: '8px 10px',
+            gap: 5,
+            padding: '6px 6px',
+            fontSize: 12.5,
           }}
           onClick={() => setActiveTab('facilities')}
         >
-          <Wrench size={14} aria-hidden="true" />
-          <span>Sportanlage</span>
+          <Wrench size={13} aria-hidden="true" />
+          <span>Anlage</span>
         </button>
 
         <button
@@ -225,13 +245,14 @@ export function ClubView({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 6,
-            padding: '8px 10px',
+            gap: 5,
+            padding: '6px 6px',
+            fontSize: 12.5,
           }}
           onClick={() => setActiveTab('events')}
         >
-          <HeartHandshake size={14} aria-hidden="true" />
-          <span>Team-Events</span>
+          <HeartHandshake size={13} aria-hidden="true" />
+          <span>Events</span>
           <span
             className={`pill tnum ${
               moodInfo.tone === 'good'
@@ -240,7 +261,7 @@ export function ClubView({
                   ? 'pill--gold'
                   : 'pill--crimson'
             }`}
-            style={{ fontSize: 10.5, padding: '1px 6px' }}
+            style={{ fontSize: 10, padding: '0px 5px', lineHeight: 1.4 }}
           >
             {userClub.teamMood}
           </span>
@@ -255,41 +276,64 @@ export function ClubView({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 6,
-            padding: '8px 10px',
+            gap: 5,
+            padding: '6px 6px',
+            fontSize: 12.5,
           }}
           onClick={() => setActiveTab('career')}
         >
-          <History size={14} aria-hidden="true" />
-          <span>Karriere &amp; Daten</span>
+          <History size={13} aria-hidden="true" />
+          <span>Daten</span>
         </button>
       </nav>
 
-      {/* TAB 1: SPORTANLAGE */}
+      {/* TAB 1: SPORTANLAGE (Compact 2-Column Grid) */}
       {activeTab === 'facilities' && (
-        <section className="card">
-          <div className="card__header" style={{ marginBottom: 12 }}>
-            <div>
-              <h2 className="card__title">
-                <Wrench size={17} />
-                Sportplatz-Ausstattung
-              </h2>
-              <p className="card__subtitle">
-                Gesamtnote: <strong className="tnum">{facilityScore.toFixed(1)} / 10</strong> ·
-                Liga-Durchschnitt:{' '}
-                <strong className="tnum">{leagueAvgFacility.toFixed(1)} / 10</strong>
-              </p>
-            </div>
+        <section className="card" style={{ padding: '10px' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 6,
+              marginBottom: 8,
+              fontSize: 11.5,
+              color: 'var(--text-secondary)',
+            }}
+          >
             <span
-              className={`pill ${
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4,
+                minWidth: 0,
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+              title={`${userClub.stadiumName} (${userClub.stadiumCapacity.toLocaleString('de-DE')} Plätze)`}
+            >
+              <MapPin size={12} aria-hidden="true" style={{ flexShrink: 0 }} />
+              <strong style={{ color: 'var(--text-primary)' }}>{userClub.stadiumName}</strong>
+              <span className="tnum">({userClub.stadiumCapacity.toLocaleString('de-DE')})</span>
+            </span>
+            <span
+              className={`pill tnum ${
                 facilityScore >= leagueAvgFacility ? 'pill--green' : 'pill--gold'
               }`}
+              style={{ fontSize: 10.5, padding: '1px 7px', flexShrink: 0 }}
             >
-              {facilityScore >= leagueAvgFacility ? 'Über Ligaschnitt' : 'Unter Ligaschnitt'}
+              Ø Liga {leagueAvgFacility.toFixed(1)}
             </span>
           </div>
 
-          <div className="grid-2">
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+              gap: 7,
+            }}
+          >
             {FACILITY_KEYS.map((key) => {
               const meta = FACILITY_META[key];
               const level = userClub.facilities[key];
@@ -298,38 +342,81 @@ export function ClubView({
               const canAfford = !isMax && userClub.cash >= cost;
 
               return (
-                <div key={key} className="facility-card">
-                  <div className="facility-card__top">
-                    <div>
-                      <div className="facility-card__title">{meta.label}</div>
-                      <div className="facility-card__desc">{meta.description}</div>
-                    </div>
-                    <span className="pill pill--neutral mono">Stufe {level}/10</span>
-                  </div>
-
-                  <div className="meter">
-                    <div className="meter__fill" style={{ width: `${level * 10}%` }} />
-                  </div>
-
+                <div
+                  key={key}
+                  style={{
+                    background: 'var(--bg-canvas)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-sm)',
+                    padding: '8px 9px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 5,
+                    minWidth: 0,
+                  }}
+                >
                   <div
                     style={{
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'space-between',
-                      gap: 10,
-                      marginTop: 2,
+                      gap: 4,
+                      minWidth: 0,
                     }}
                   >
-                    <span className="facility-card__effect">{meta.effectText}</span>
-                    <button
-                      type="button"
-                      className="btn btn--primary btn--sm"
-                      disabled={!canAfford}
-                      onClick={() => onUpgradeFacility(key)}
+                    <span
+                      style={{
+                        fontWeight: 700,
+                        fontSize: 12.5,
+                        color: 'var(--text-primary)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                      title={`${meta.label}: ${meta.description}`}
                     >
-                      {isMax ? 'Max. Stufe' : `Ausbauen (${formatEuro(cost)})`}
-                    </button>
+                      {FACILITY_SHORT_LABEL[key]}
+                    </span>
+                    <span
+                      className="mono"
+                      style={{
+                        fontSize: 11,
+                        fontWeight: 700,
+                        color: 'var(--text-secondary)',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {level}/10
+                    </span>
                   </div>
+
+                  <div className="meter" style={{ height: 4 }}>
+                    <div className="meter__fill" style={{ width: `${level * 10}%` }} />
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: 10.5,
+                      color: 'var(--text-secondary)',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      lineHeight: 1.25,
+                    }}
+                    title={meta.effectText}
+                  >
+                    {FACILITY_SHORT_EFFECT[key]}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn btn--primary btn--sm btn--block tnum"
+                    style={{ padding: '4px 6px', fontSize: 11.5, minHeight: 28 }}
+                    disabled={!canAfford}
+                    onClick={() => onUpgradeFacility(key)}
+                  >
+                    {isMax ? 'Max. Stufe' : formatEuro(cost)}
+                  </button>
                 </div>
               );
             })}
@@ -337,56 +424,69 @@ export function ClubView({
         </section>
       )}
 
-      {/* TAB 2: TEAM-EVENTS */}
+      {/* TAB 2: TEAM-EVENTS (Compact Mood Strip + 3 Horizontal Event Rows) */}
       {activeTab === 'events' && (
-        <section className="card">
-          <div className="card__header" style={{ marginBottom: 12 }}>
-            <div>
-              <h2 className="card__title">
-                <HeartHandshake size={17} />
-                Teamstimmung fördern
-              </h2>
-              <p className="card__subtitle">
-                Aktuelle Stimmung: <strong className="tnum">{userClub.teamMood}/100</strong> (
-                {moodInfo.text})
-              </p>
-            </div>
-            <span
-              className={`pill ${
-                moodInfo.tone === 'good'
-                  ? 'pill--green'
-                  : moodInfo.tone === 'mid'
-                    ? 'pill--gold'
-                    : 'pill--crimson'
-              }`}
-            >
-              {moodInfo.text}
-            </span>
-          </div>
-
-          <div className="meter" style={{ marginBottom: 14 }}>
+        <section
+          className="card"
+          style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}
+        >
+          {/* Compact Mood Strip */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
             <div
-              className={`meter__fill ${
-                moodInfo.tone === 'low'
-                  ? 'meter__fill--crimson'
-                  : moodInfo.tone === 'mid'
-                    ? 'meter__fill--gold'
-                    : ''
-              }`}
-              style={{ width: `${Math.min(100, Math.max(0, userClub.teamMood))}%` }}
-            />
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+              }}
+            >
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontWeight: 700,
+                  fontSize: 13.5,
+                }}
+              >
+                <HeartHandshake size={15} aria-hidden="true" />
+                Teamstimmung <span className="tnum">{userClub.teamMood}/100</span>
+              </span>
+              <span
+                className={`pill ${
+                  moodInfo.tone === 'good'
+                    ? 'pill--green'
+                    : moodInfo.tone === 'mid'
+                      ? 'pill--gold'
+                      : 'pill--crimson'
+                }`}
+                style={{ fontSize: 11, padding: '1px 8px' }}
+              >
+                {moodInfo.text}
+              </span>
+            </div>
+            <div className="meter" style={{ height: 5 }}>
+              <div
+                className={`meter__fill ${
+                  moodInfo.tone === 'low'
+                    ? 'meter__fill--crimson'
+                    : moodInfo.tone === 'mid'
+                      ? 'meter__fill--gold'
+                      : ''
+                }`}
+                style={{ width: `${Math.min(100, Math.max(0, userClub.teamMood))}%` }}
+              />
+            </div>
           </div>
 
           {isEventOnCooldown && (
             <div
               className="info-banner info-banner--gold"
-              style={{ marginBottom: 14, padding: '10px 12px' }}
+              style={{ padding: '6px 10px', fontSize: 11.5, gap: 6 }}
             >
-              <Info size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-              <div>
-                <strong>Aktion in Pause:</strong> Letzte Mannschaftsaktion in{' '}
-                {isWeekly ? `Woche ${state.lastTeamEventMatchday}` : `Spieltag ${state.lastTeamEventMatchday}`}
-                . Nächste Aktion möglich in{' '}
+              <Info size={14} style={{ flexShrink: 0 }} />
+              <span>
+                <strong>Pause:</strong> Nächste Aktion in{' '}
                 <strong className="tnum">
                   {eventCooldownRemaining}{' '}
                   {isWeekly
@@ -398,29 +498,73 @@ export function ClubView({
                       : 'Spieltagen'}
                 </strong>
                 .
-              </div>
+              </span>
             </div>
           )}
 
-          <div className="grid-3">
+          {/* 3 Tight Horizontal Event Rows */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
             {TEAM_EVENTS.map((ev) => {
               const canAfford = userClub.cash >= ev.cost;
               return (
-                <div key={ev.id} className="facility-card">
-                  <div>
-                    <div className="facility-card__title">{ev.title}</div>
-                    <p className="facility-card__desc">{ev.desc}</p>
+                <div
+                  key={ev.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    padding: '9px 10px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--bg-canvas)',
+                    border: '1px solid var(--border-subtle)',
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        gap: '2px 7px',
+                      }}
+                    >
+                      <span style={{ fontWeight: 700, fontSize: 13 }}>{ev.title}</span>
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 600,
+                          color: 'var(--brand-accent)',
+                        }}
+                      >
+                        {ev.effect}
+                      </span>
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        color: 'var(--text-secondary)',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                        marginTop: 2,
+                      }}
+                      title={ev.desc}
+                    >
+                      {ev.desc}
+                    </div>
                   </div>
-                  <div className="facility-card__effect">{ev.effect}</div>
+
                   <button
                     type="button"
-                    className="btn btn--secondary btn--sm btn--block"
+                    className="btn btn--secondary btn--sm tnum"
+                    style={{ flexShrink: 0, padding: '6px 10px', fontSize: 12 }}
                     disabled={!canAfford || isEventOnCooldown}
                     onClick={() => onOrganizeEvent(ev.id)}
                   >
                     {isEventOnCooldown
-                      ? `Pause (${eventCooldownRemaining} ${isWeekly ? 'Wo.' : 'SpT'})`
-                      : `Durchführen (${formatEuro(ev.cost)})`}
+                      ? `Pause (${eventCooldownRemaining})`
+                      : formatEuro(ev.cost)}
                   </button>
                 </div>
               );
@@ -431,25 +575,25 @@ export function ClubView({
 
       {/* TAB 3: KARRIERE & DATEN */}
       {activeTab === 'career' && (
-        <>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {/* Amateur vs Pro Mode Info */}
           {userLeague.isAmateur ? (
-            <div className="info-banner" style={{ padding: '10px 14px' }}>
-              <Info size={17} style={{ flexShrink: 0, marginTop: 1 }} />
+            <div className="info-banner" style={{ padding: '8px 11px', fontSize: 12, gap: 8 }}>
+              <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} />
               <div>
-                <strong>Amateur-Modus ({userLeague.name}):</strong> Kein Gehalts- oder
-                Transferbudget in den Amateurligen – überzeuge Spieler mit Stimmung &amp;
-                Ausstattung! Deine Vereinskasse fließt direkt in Sportplatz und
-                Mannschaftsaktionen.
+                <strong>Amateur-Modus ({userLeague.name}):</strong> Kein Gehalts-/Transferbudget –
+                Stimmung &amp; Sportplatz überzeugen Spieler.
               </div>
             </div>
           ) : (
-            <div className="info-banner info-banner--gold" style={{ padding: '10px 14px' }}>
-              <Building2 size={17} style={{ flexShrink: 0, marginTop: 1 }} />
+            <div
+              className="info-banner info-banner--gold"
+              style={{ padding: '8px 11px', fontSize: 12, gap: 8 }}
+            >
+              <Building2 size={15} style={{ flexShrink: 0, marginTop: 1 }} />
               <div>
-                <strong>Profi-Modus ({userLeague.name}):</strong> Gehaltsbudget:{' '}
-                <strong className="tnum">{formatEuro(userClub.wageBudget)}</strong> ·
-                Transferbudget:{' '}
+                <strong>Profi-Modus ({userLeague.name}):</strong> Gehalt{' '}
+                <strong className="tnum">{formatEuro(userClub.wageBudget)}</strong> · Transfer{' '}
                 <strong className="tnum">{formatEuro(userClub.transferBudget)}</strong>
               </div>
             </div>
@@ -460,22 +604,23 @@ export function ClubView({
             <div
               className="card__header"
               style={{
-                padding: '12px 16px',
+                padding: '9px 12px',
                 marginBottom: 0,
                 borderBottom: '1px solid var(--border-subtle)',
               }}
             >
-              <h2 className="card__title">
-                <History size={17} />
+              <h2 className="card__title" style={{ fontSize: 14 }}>
+                <History size={15} />
                 Vereinschronik
               </h2>
-              <span className="pill pill--neutral tnum">{state.history.length} Saisons</span>
+              <span className="pill pill--neutral tnum" style={{ fontSize: 11 }}>
+                {state.history.length} Saisons
+              </span>
             </div>
 
             {state.history.length === 0 ? (
-              <div className="empty-state" style={{ padding: '20px 16px' }}>
-                Noch keine abgeschlossene Saison. Nach dem letzten Spieltag erscheint hier deine
-                Bilanz.
+              <div className="empty-state" style={{ padding: '12px', fontSize: 12 }}>
+                Noch keine abgeschlossene Saison – Bilanz folgt nach dem Saisonende.
               </div>
             ) : (
               <div className="table-wrap">
@@ -484,8 +629,8 @@ export function ClubView({
                     <tr>
                       <th>Saison</th>
                       <th>Liga</th>
-                      <th className="num">Platz</th>
-                      <th className="num">Punkte</th>
+                      <th className="num">Pl.</th>
+                      <th className="num">Pkt</th>
                       <th>Ergebnis</th>
                       <th className="hide-sm">Pokal</th>
                     </tr>
@@ -497,7 +642,7 @@ export function ClubView({
                       .map((h) => (
                         <tr key={h.season}>
                           <td className="tnum" style={{ fontWeight: 600 }}>
-                            Saison {h.season}
+                            S{h.season}
                           </td>
                           <td>{h.leagueName}</td>
                           <td className="num tnum">{h.finalPosition}.</td>
@@ -521,30 +666,41 @@ export function ClubView({
           </section>
 
           {/* Data Pack & Save Management */}
-          <section className="card">
-            <div className="card__header" style={{ marginBottom: 12 }}>
-              <div>
-                <h2 className="card__title">Datenpaket &amp; Spielstand</h2>
-                <p className="card__subtitle">
-                  Automatisch lokal gespeichert. Exportiere oder importiere eigene Vereins- und
-                  Liganamen als JSON-Datenpaket.
-                </p>
-              </div>
+          <section className="card" style={{ padding: '10px 12px' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                marginBottom: 8,
+              }}
+            >
+              <h2 className="card__title" style={{ fontSize: 14 }}>
+                Datenpaket &amp; Spielstand
+              </h2>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Auto-Save aktiv</span>
             </div>
 
-            <div className="action-row">
-              <button type="button" className="btn btn--secondary btn--sm" onClick={handleExportPack}>
-                <Download size={15} />
-                Datenpaket exportieren (JSON)
+            <div className="action-row" style={{ gap: 6 }}>
+              <button
+                type="button"
+                className="btn btn--secondary btn--sm"
+                style={{ fontSize: 12, padding: '6px 10px' }}
+                onClick={handleExportPack}
+              >
+                <Download size={14} />
+                Export JSON
               </button>
 
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
+                style={{ fontSize: 12, padding: '6px 10px' }}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <Upload size={15} />
-                Datenpaket importieren
+                <Upload size={14} />
+                Import
               </button>
               <input
                 ref={fileInputRef}
@@ -557,15 +713,15 @@ export function ClubView({
               <button
                 type="button"
                 className="btn btn--danger-soft btn--sm"
-                style={{ marginLeft: 'auto' }}
+                style={{ marginLeft: 'auto', fontSize: 12, padding: '6px 10px' }}
                 onClick={handleConfirmReset}
               >
-                <RotateCcw size={15} />
-                Neue Karriere
+                <RotateCcw size={14} />
+                Reset
               </button>
             </div>
           </section>
-        </>
+        </div>
       )}
     </>
   );

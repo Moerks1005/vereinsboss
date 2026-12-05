@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Award, ChevronLeft, ChevronRight, MapPin, MessageSquare, Trophy, X } from 'lucide-react';
+import { Award, ChevronLeft, ChevronRight, MessageSquare, Trophy, X } from 'lucide-react';
 import type { Club, GameState, League } from '../engine/types';
 import { getClubAverageRating, getFacilityScore } from '../engine/generator';
 import { ClubCrestFromClub } from './ClubCrest';
@@ -103,127 +103,137 @@ export function LeaguesView({ state, onJumpToRecruit }: LeaguesViewProps) {
 
   return (
     <>
-      <div className="section-header">
-        <div>
-          <h1 className="section-title">Ligen &amp; Pokal</h1>
-          <p className="section-lead">
-            8-stufige Ligapyramide vom Raum Würzburg bis in die 1. Bundesliga.
-          </p>
-        </div>
+      {/* Single-Row Compact Header + Unified Tabelle / Spielplan / Pokal Tabs */}
+      <div
+        className="section-header"
+        style={{
+          marginBottom: 0,
+          alignItems: 'center',
+          gap: '6px 10px',
+        }}
+      >
+        <h1 className="section-title" style={{ margin: 0, fontSize: 18, lineHeight: 1.15 }}>
+          Ligen
+        </h1>
 
-        <div className="segmented">
+        <div className="segmented" role="tablist" aria-label="Ligen und Pokal">
           <button
             type="button"
-            className={`segmented__btn ${viewScope === 'league' ? 'is-active' : ''}`}
-            onClick={() => setViewScope('league')}
+            role="tab"
+            aria-selected={viewScope === 'league' && subTab === 'standings'}
+            className={`segmented__btn ${
+              viewScope === 'league' && subTab === 'standings' ? 'is-active' : ''
+            }`}
+            style={{ padding: '5px 9px', fontSize: 12 }}
+            onClick={() => {
+              setViewScope('league');
+              setSubTab('standings');
+            }}
           >
-            Ligapyramide
+            Tabelle
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={viewScope === 'league' && subTab === 'fixtures'}
+            className={`segmented__btn ${
+              viewScope === 'league' && subTab === 'fixtures' ? 'is-active' : ''
+            }`}
+            style={{ padding: '5px 9px', fontSize: 12 }}
+            onClick={() => {
+              setViewScope('league');
+              setSubTab('fixtures');
+            }}
+          >
+            Spielplan
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={viewScope === 'cup'}
             className={`segmented__btn ${viewScope === 'cup' ? 'is-active' : ''}`}
+            style={{ padding: '5px 9px', fontSize: 12 }}
             onClick={() => setViewScope('cup')}
           >
-            Verbandspokal
+            Pokal
           </button>
         </div>
       </div>
 
       {viewScope === 'league' ? (
         <>
-          {/* Tier Switcher */}
-          <div className="tabs-bar" role="tablist" aria-label="Ligastufen">
-            {tiers.map((tier) => (
-              <button
-                key={tier}
-                type="button"
-                role="tab"
-                aria-selected={selectedTier === tier}
-                className={`tab-btn ${selectedTier === tier ? 'is-active' : ''}`}
-                onClick={() => handleSelectTier(tier)}
-              >
-                {TIER_LABELS[tier] ?? `${tier}. Liga`}
-                {tier === userLeague.tier ? ' ★' : ''}
-              </button>
-            ))}
-          </div>
+          {/* Compact Tier Switcher + Optional Regional Cluster Sub-Tabs */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+            <div
+              className="tabs-bar"
+              role="tablist"
+              aria-label="Ligastufen"
+              style={{ paddingBottom: 0, gap: 4 }}
+            >
+              {tiers.map((tier) => (
+                <button
+                  key={tier}
+                  type="button"
+                  role="tab"
+                  aria-selected={selectedTier === tier}
+                  className={`tab-btn ${selectedTier === tier ? 'is-active' : ''}`}
+                  style={{ padding: '4px 9px', fontSize: 11.5 }}
+                  onClick={() => handleSelectTier(tier)}
+                >
+                  {TIER_LABELS[tier] ?? `${tier}. Liga`}
+                  {tier === userLeague.tier ? ' ★' : ''}
+                </button>
+              ))}
+            </div>
 
-          {/* Regional Kreisliga Cluster Sub-Tabs */}
-          {tierLeagues.length > 1 && (
-            <section className="card card--compact">
+            {tierLeagues.length > 1 && (
               <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 10,
-                  flexWrap: 'wrap',
-                  marginBottom: 10,
-                }}
+                className="tabs-bar"
+                role="tablist"
+                aria-label={`Regional-Cluster ${state.regionFocus}`}
+                style={{ paddingBottom: 0, gap: 4 }}
               >
-                <span className="pill pill--green">
-                  <MapPin size={13} />
-                  Regional-Cluster: {tierLeagues.length} parallel berechnete Kreisligen im{' '}
-                  {state.regionFocus}
-                </span>
-                <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                  Alle Vereine &amp; Spieler sind direkt ansprechbar
-                </span>
-              </div>
-
-              <div className="tabs-bar" style={{ paddingBottom: 0 }}>
                 {tierLeagues.map((l) => (
                   <button
                     key={l.id}
                     type="button"
+                    role="tab"
+                    aria-selected={activeLeague.id === l.id}
                     className={`tab-btn tab-btn--sub ${activeLeague.id === l.id ? 'is-active' : ''}`}
+                    style={{ padding: '3px 9px', fontSize: 11.5 }}
                     onClick={() => setSelectedLeagueId(l.id)}
                   >
                     {l.name}
-                    {l.id === userLeague.id ? ' (Deine Liga)' : ''}
+                    {l.id === userLeague.id ? ' ★' : ''}
                   </button>
                 ))}
               </div>
-            </section>
-          )}
+            )}
+          </div>
 
           {/* Active League Card */}
           <section className="card card--flush">
             <div
               className="card__header"
               style={{
-                padding: '15px 16px',
+                padding: '7px 12px',
                 marginBottom: 0,
                 borderBottom: '1px solid var(--border-subtle)',
               }}
             >
-              <div>
-                <h2 className="card__title">
-                  <Trophy size={17} />
-                  {activeLeague.name}
-                </h2>
-                <p className="card__subtitle">
-                  {activeLeague.region} ·{' '}
-                  {activeLeague.isAmateur ? 'Amateurliga (ohne Gehaltsbudget)' : 'Profiliga'}
-                </p>
-              </div>
-
-              <div className="segmented">
-                <button
-                  type="button"
-                  className={`segmented__btn ${subTab === 'standings' ? 'is-active' : ''}`}
-                  onClick={() => setSubTab('standings')}
-                >
-                  Tabelle
-                </button>
-                <button
-                  type="button"
-                  className={`segmented__btn ${subTab === 'fixtures' ? 'is-active' : ''}`}
-                  onClick={() => setSubTab('fixtures')}
-                >
-                  Spieltage
-                </button>
-              </div>
+              <h2 className="card__title" style={{ fontSize: 14 }}>
+                <Trophy size={14} />
+                {activeLeague.name}
+              </h2>
+              <span
+                className="pill pill--neutral"
+                style={{ fontSize: 10.5, padding: '1px 7px' }}
+                title={`${activeLeague.region} · ${
+                  activeLeague.isAmateur ? 'Amateurliga (ohne Gehaltsbudget)' : 'Profiliga'
+                }`}
+              >
+                {activeLeague.isAmateur ? 'Amateur' : 'Profi'}
+              </span>
             </div>
 
             {subTab === 'standings' ? (
@@ -330,31 +340,33 @@ export function LeaguesView({ state, onJumpToRecruit }: LeaguesViewProps) {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    padding: '10px 14px',
-                    background: '#faf9f5',
+                    padding: '6px 10px',
+                    background: 'var(--bg-subtle)',
                     borderBottom: '1px solid var(--border-subtle)',
                   }}
                 >
                   <button
                     type="button"
                     className="btn btn--secondary btn--sm"
+                    style={{ padding: '4px 8px', fontSize: 12 }}
                     disabled={clampedMatchday <= 1}
                     onClick={() => setFixtureMatchday(clampedMatchday - 1)}
                   >
-                    <ChevronLeft size={15} />
+                    <ChevronLeft size={14} />
                     Zurück
                   </button>
-                  <span className="tnum" style={{ fontWeight: 700, fontSize: 14 }}>
+                  <span className="tnum" style={{ fontWeight: 700, fontSize: 13 }}>
                     {clampedMatchday}. Spieltag
                   </span>
                   <button
                     type="button"
                     className="btn btn--secondary btn--sm"
+                    style={{ padding: '4px 8px', fontSize: 12 }}
                     disabled={clampedMatchday >= maxLeagueMatchday}
                     onClick={() => setFixtureMatchday(clampedMatchday + 1)}
                   >
                     Weiter
-                    <ChevronRight size={15} />
+                    <ChevronRight size={14} />
                   </button>
                 </div>
 
@@ -397,23 +409,20 @@ export function LeaguesView({ state, onJumpToRecruit }: LeaguesViewProps) {
           <div
             className="card__header"
             style={{
-              padding: '16px',
+              padding: '8px 12px',
               marginBottom: 0,
               borderBottom: '1px solid var(--border-subtle)',
             }}
           >
-            <div>
-              <h2 className="card__title">
-                <Award size={18} />
-                {state.cup.name}
-              </h2>
-              <p className="card__subtitle">
-                Aktuelle Runde: {state.cup.roundName}
-                {state.cup.winnerClubId && state.clubs[state.cup.winnerClubId]
-                  ? ` · Sieger: ${state.clubs[state.cup.winnerClubId].name}`
-                  : ''}
-              </p>
-            </div>
+            <h2 className="card__title" style={{ fontSize: 14 }}>
+              <Award size={15} />
+              {state.cup.name}
+            </h2>
+            <span className="pill pill--gold" style={{ fontSize: 11, padding: '1px 7px' }}>
+              {state.cup.winnerClubId && state.clubs[state.cup.winnerClubId]
+                ? `Sieger: ${state.clubs[state.cup.winnerClubId].shortName}`
+                : state.cup.roundName}
+            </span>
           </div>
 
           {state.cup.fixtures.length === 0 ? (

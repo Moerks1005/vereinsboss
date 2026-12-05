@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { HeartPulse, UserMinus, Users } from 'lucide-react';
+import { HeartPulse, UserMinus } from 'lucide-react';
 import type { GameState, Player, Position } from '../engine/types';
 import { getClubAverageRating } from '../engine/generator';
 import { PERSONALITY_META } from '../engine/amateurSystem';
@@ -115,17 +115,21 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
 
   return (
     <>
-      {/* Compact Header & Inline Summary Strip */}
+      {/* Ultra-Compact Header & Inline Summary Pills */}
       <div
         className="section-header"
         style={{
           marginBottom: 0,
           alignItems: 'center',
-          gap: '8px 14px',
+          gap: '4px 8px',
         }}
       >
-        <h1 className="section-title" style={{ margin: 0 }}>
-          Kader · {userClub.name}
+        <h1
+          className="section-title"
+          style={{ margin: 0, fontSize: 18, lineHeight: 1.15 }}
+          title={userClub.name}
+        >
+          Kader
         </h1>
 
         <div
@@ -133,82 +137,103 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
             display: 'flex',
             alignItems: 'center',
             flexWrap: 'wrap',
-            gap: 6,
+            gap: 4,
           }}
         >
-          <span className="pill pill--green tnum" title="Durchschnittliche Kaderstärke">
-            Ø Stärke {avgRating.toFixed(1)}
+          <span
+            className="pill pill--green tnum"
+            style={{ fontSize: 11, padding: '2px 7px' }}
+            title="Durchschnittliche Kaderstärke"
+          >
+            Ø {avgRating.toFixed(1)}
           </span>
-          <span className="pill pill--neutral tnum">
-            {userClub.players.length} Spieler · Ø {avgAge.toFixed(1)} J.
-          </span>
-          <span className="pill pill--neutral mono" style={{ fontSize: 11.5 }}>
-            TW {counts.TW} · ABW {counts.ABW} · MIT {counts.MIT} · STU {counts.STU}
+          <span
+            className="pill pill--neutral tnum"
+            style={{ fontSize: 11, padding: '2px 7px' }}
+            title={`${userClub.players.length} Spieler · Durchschnittsalter ${avgAge.toFixed(1)} Jahre`}
+          >
+            {userClub.players.length} Sp. · Ø {avgAge.toFixed(1)} J.
           </span>
           {injuredCount > 0 ? (
             <button
               type="button"
               className="pill pill--crimson tnum"
-              style={{ cursor: 'pointer' }}
+              style={{ cursor: 'pointer', fontSize: 11, padding: '2px 7px' }}
               title="Verletzte Spieler filtern"
               onClick={() =>
                 setPosFilter((prev) => (prev === 'INJURED' ? 'ALL' : 'INJURED'))
               }
             >
-              <HeartPulse size={12} aria-hidden="true" />
-              {injuredCount} Verletzt
+              <HeartPulse size={11} aria-hidden="true" />
+              {injuredCount} Verl.
             </button>
           ) : (
-            <span className="pill pill--green" title="Keine verletzten Spieler">
+            <span
+              className="pill pill--green"
+              style={{ fontSize: 11, padding: '2px 7px' }}
+              title="Keine verletzten Spieler"
+            >
               Alle fit
             </span>
           )}
         </div>
       </div>
 
-      {/* Position Filter + Responsive Squad List */}
+      {/* Single Tight Filter Row + Responsive Squad List */}
       <section className="card card--flush">
-        <div className="squad-list-header" style={{ padding: '11px 14px' }}>
-          <div className="card__title">
-            <Users size={16} />
-            Mannschaftsliste
-          </div>
-
-          <div className="squad-filter-bar" role="group" aria-label="Positionsfilter">
-            {(['ALL', 'TW', 'ABW', 'MIT', 'STU'] as const).map((pos) => (
-              <button
-                key={pos}
-                type="button"
-                className={`squad-filter-btn ${effectiveFilter === pos ? 'is-active' : ''}`}
-                aria-pressed={effectiveFilter === pos}
-                onClick={() => setPosFilter(pos)}
-              >
-                {pos === 'ALL' ? `Alle (${userClub.players.length})` : `${pos} (${counts[pos]})`}
-              </button>
-            ))}
-            {injuredCount > 0 && (
-              <button
-                type="button"
-                className={`squad-filter-btn ${effectiveFilter === 'INJURED' ? 'is-active' : ''}`}
-                aria-pressed={effectiveFilter === 'INJURED'}
-                onClick={() => setPosFilter('INJURED')}
-                style={
-                  effectiveFilter === 'INJURED'
-                    ? {
-                        background: 'var(--accent-crimson)',
-                        borderColor: 'var(--accent-crimson)',
-                        color: '#ffffff',
-                      }
-                    : {
-                        color: 'var(--accent-crimson)',
-                        borderColor: 'var(--accent-crimson-border)',
-                      }
-                }
-              >
-                Verletzt ({injuredCount})
-              </button>
-            )}
-          </div>
+        <div
+          className="squad-filter-bar"
+          role="group"
+          aria-label="Positionsfilter"
+          style={{
+            padding: '7px 10px',
+            borderBottom: '1px solid var(--border-subtle)',
+            flexWrap: 'nowrap',
+            overflowX: 'auto',
+            WebkitOverflowScrolling: 'touch',
+            gap: 5,
+          }}
+        >
+          {(['ALL', 'TW', 'ABW', 'MIT', 'STU'] as const).map((pos) => (
+            <button
+              key={pos}
+              type="button"
+              className={`squad-filter-btn ${effectiveFilter === pos ? 'is-active' : ''}`}
+              style={{ padding: '4px 9px', fontSize: 11.5, flexShrink: 0 }}
+              aria-pressed={effectiveFilter === pos}
+              onClick={() => setPosFilter(pos)}
+            >
+              {pos === 'ALL' ? `Alle (${userClub.players.length})` : `${pos} (${counts[pos]})`}
+            </button>
+          ))}
+          {injuredCount > 0 && (
+            <button
+              type="button"
+              className={`squad-filter-btn ${effectiveFilter === 'INJURED' ? 'is-active' : ''}`}
+              aria-pressed={effectiveFilter === 'INJURED'}
+              onClick={() => setPosFilter('INJURED')}
+              style={
+                effectiveFilter === 'INJURED'
+                  ? {
+                      padding: '4px 9px',
+                      fontSize: 11.5,
+                      flexShrink: 0,
+                      background: 'var(--accent-crimson)',
+                      borderColor: 'var(--accent-crimson)',
+                      color: '#ffffff',
+                    }
+                  : {
+                      padding: '4px 9px',
+                      fontSize: 11.5,
+                      flexShrink: 0,
+                      color: 'var(--accent-crimson)',
+                      borderColor: 'var(--accent-crimson-border)',
+                    }
+              }
+            >
+              Verletzt ({injuredCount})
+            </button>
+          )}
         </div>
 
         {/* Desktop Table (>= 768px) */}

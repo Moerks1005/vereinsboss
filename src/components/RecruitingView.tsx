@@ -141,44 +141,54 @@ export function RecruitingView({
 
   return (
     <>
-      <div className="section-header" style={{ marginBottom: 12 }}>
-        <div>
-          <h1 className="section-title">Scouting &amp; Spielergespräche</h1>
-          <p className="section-lead" style={{ fontSize: 13 }}>
-            Probetrainings (vereinslos, jederzeit) &amp; Vereinswechsel nach BFV/DFB-Wechselperioden.
-          </p>
-        </div>
+      {/* Single-row Tight Header + Segmented Tabs */}
+      <div
+        className="section-header"
+        style={{
+          marginBottom: 8,
+          alignItems: 'center',
+          gap: '6px 10px',
+        }}
+      >
+        <h1 className="section-title" style={{ margin: 0, fontSize: 18, lineHeight: 1.15 }}>
+          Scouting
+        </h1>
 
-        <div className="segmented">
+        <div className="segmented" role="tablist" aria-label="Scouting-Bereiche">
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'trialists'}
             className={`segmented__btn ${activeTab === 'trialists' ? 'is-active' : ''}`}
+            style={{ padding: '5px 10px', fontSize: 12 }}
             onClick={() => setActiveTab('trialists')}
           >
             Probetraining ({state.trialists.length})
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'talks'}
             className={`segmented__btn ${activeTab === 'talks' ? 'is-active' : ''}`}
+            style={{ padding: '5px 10px', fontSize: 12 }}
             onClick={() => setActiveTab('talks')}
           >
-            Spielergespräche
-            {pendingTransfers.length > 0 ? ` · ${pendingTransfers.length} fix` : ''}
+            Gespräche{pendingTransfers.length > 0 ? ` (${pendingTransfers.length})` : ''}
           </button>
         </div>
       </div>
 
-      {/* Compact Transfer Window Status Strip */}
+      {/* Single Compact Transfer Window Status Bar */}
       <div
         style={{
           display: 'flex',
           flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '8px 14px',
-          padding: '9px 14px',
-          marginBottom: 12,
-          borderRadius: 'var(--radius-md)',
+          gap: '4px 8px',
+          padding: '6px 10px',
+          marginBottom: 8,
+          borderRadius: 'var(--radius-sm)',
           background: transferWindow.isOpen
             ? 'var(--brand-accent-soft)'
             : 'var(--accent-gold-soft)',
@@ -187,75 +197,76 @@ export function RecruitingView({
               ? 'var(--brand-accent-border)'
               : 'var(--accent-gold-border)'
           }`,
-          fontSize: 12.5,
+          fontSize: 11.5,
         }}
       >
-        <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
-          <span
-            className={`pill ${transferWindow.isOpen ? 'pill--green' : 'pill--gold'} tnum`}
-            style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
-          >
-            {transferWindow.isOpen ? (
-              <>
-                <CalendarCheck size={13} />
-                {transferWindow.windowName} offen · noch {transferWindow.weeksRemaining} Wo.
-              </>
-            ) : (
-              <>
-                <Clock size={13} />
-                Wechselfenster zu · {transferWindow.nextWindowName} in{' '}
-                {transferWindow.weeksUntilNext} Wo.
-              </>
-            )}
-          </span>
-          <span style={{ color: 'var(--text-secondary)' }}>
-            {transferWindow.isOpen
+        <span
+          className={`pill ${transferWindow.isOpen ? 'pill--green' : 'pill--gold'} tnum`}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            fontSize: 11,
+            padding: '1px 7px',
+          }}
+          title={
+            transferWindow.isOpen
               ? 'Vereinswechsel sofort möglich · Probetraining jederzeit offen'
-              : 'Probetraining jederzeit offen · Spielergespräche sichern Vorverträge'}
-          </span>
-        </div>
+              : 'Probetraining jederzeit offen · Spielergespräche sichern Vorverträge'
+          }
+        >
+          {transferWindow.isOpen ? (
+            <>
+              <CalendarCheck size={12} />
+              {transferWindow.windowName} offen · {transferWindow.weeksRemaining} Wo.
+            </>
+          ) : (
+            <>
+              <Clock size={12} />
+              Fenster zu · {transferWindow.nextWindowName} in {transferWindow.weeksUntilNext} Wo.
+            </>
+          )}
+        </span>
 
         <div
           className="tnum"
           style={{
             display: 'flex',
             alignItems: 'center',
-            gap: 10,
-            fontSize: 12,
+            gap: 6,
+            fontSize: 11,
             color: 'var(--text-secondary)',
           }}
         >
-          <span>
-            Stimmung <strong style={{ color: 'var(--text-primary)' }}>{userClub.teamMood}</strong>{' '}
-            (Ø {leagueAvgMood.toFixed(0)})
+          <span title={`Liga-Ø Stimmung: ${leagueAvgMood.toFixed(0)}`}>
+            Stimm. <strong style={{ color: 'var(--text-primary)' }}>{userClub.teamMood}</strong>
           </span>
           <span>·</span>
-          <span>
+          <span title={`Liga-Ø Anlage: ${leagueAvgFacility.toFixed(1)}`}>
             Anlage{' '}
             <strong style={{ color: 'var(--text-primary)' }}>
               {userFacilityScore.toFixed(1)}
-            </strong>{' '}
-            (Ø {leagueAvgFacility.toFixed(1)})
+            </strong>
           </span>
         </div>
       </div>
 
       {/* Compact Pending Pre-Contracts (Vorverträge) */}
       {pendingTransfers.length > 0 && (
-        <section className="card card--flush" style={{ marginBottom: 12 }}>
+        <section className="card card--flush" style={{ marginBottom: 8 }}>
           <div
             className="card__header"
             style={{
-              padding: '10px 14px',
+              padding: '7px 12px',
               marginBottom: 0,
               borderBottom: '1px solid var(--border-subtle)',
             }}
           >
-            <h2 className="card__title" style={{ fontSize: 14.5 }}>
-              <FileCheck2 size={16} />
-              Vereinbarte Vorverträge
+            <h2 className="card__title" style={{ fontSize: 13.5 }}>
+              <FileCheck2 size={14} />
+              Vorverträge
             </h2>
-            <span className="pill pill--green tnum">
+            <span className="pill pill--green tnum" style={{ fontSize: 11, padding: '1px 7px' }}>
               {pendingTransfers.length} fix
             </span>
           </div>
@@ -269,24 +280,24 @@ export function RecruitingView({
                   flexWrap: 'wrap',
                   alignItems: 'center',
                   justifyContent: 'space-between',
-                  gap: '6px 12px',
-                  padding: '8px 14px',
+                  gap: '4px 8px',
+                  padding: '6px 12px',
                   borderBottom: '1px solid var(--border-subtle)',
-                  fontSize: 13,
+                  fontSize: 12.5,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span className={getPositionClass(pt.position)}>{pt.position}</span>
                   <span style={{ fontWeight: 600 }}>{pt.playerName}</span>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
-                    ({pt.age} J.)
+                  <span style={{ color: 'var(--text-secondary)', fontSize: 11.5 }}>
+                    ({pt.age})
                   </span>
                   <span className="rating-chip">{pt.rating}</span>
-                  <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>
+                  <span style={{ color: 'var(--text-secondary)', fontSize: 11.5 }}>
                     von {pt.fromClubName}
                   </span>
                 </div>
-                <span className="pill pill--green tnum" style={{ fontSize: 11.5 }}>
+                <span className="pill pill--green tnum" style={{ fontSize: 10.5, padding: '1px 6px' }}>
                   {formatTargetWindowBadge(pt.targetWindow)}
                 </span>
               </div>
@@ -300,27 +311,27 @@ export function RecruitingView({
           <div
             className="card__header"
             style={{
-              padding: '12px 14px',
+              padding: '9px 12px',
               marginBottom: 0,
               borderBottom: '1px solid var(--border-subtle)',
             }}
           >
-            <h2 className="card__title">
-              <UserPlus size={18} />
-              Gäste im Probetraining
+            <h2 className="card__title" style={{ fontSize: 14 }}>
+              <UserPlus size={15} />
+              Probetraining
             </h2>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span className="pill pill--green" style={{ fontSize: 11.5 }}>
-                Jederzeit verpflichtbar
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span className="pill pill--green" style={{ fontSize: 10.5, padding: '1px 7px' }}>
+                Jederzeit
               </span>
-              <span className="pill pill--gold tnum">
+              <span className="pill pill--gold tnum" style={{ fontSize: 10.5, padding: '1px 7px' }}>
                 {state.trialists.length} offen
               </span>
             </div>
           </div>
 
           {state.trialists.length === 0 ? (
-            <div className="empty-state">
+            <div className="empty-state" style={{ padding: '18px 14px', fontSize: 12.5 }}>
               Aktuell keine Spieler im Probetraining. Halte Teamstimmung &amp; Sportplatz
               über dem Ligaschnitt und simuliere weitere Wochen, damit neue vereinslose Kicker
               vorbeischauen!
@@ -396,72 +407,139 @@ export function RecruitingView({
         </section>
       ) : (
         <>
-          {/* Compact Filter Bar */}
-          <section className="card card--compact" style={{ marginBottom: 12 }}>
-            <div className="filter-bar">
-              <label className="field">
-                <span className="field__label">Liga wählen</span>
-                <select
-                  className="select"
-                  value={selectedLeagueId}
-                  onChange={(e) => {
-                    setSelectedLeagueId(e.target.value);
-                    setSelectedClubId('');
-                  }}
-                >
-                  {browsableLeagues.map((l) => (
-                    <option key={l.id} value={l.id}>
-                      {l.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+          {/* Compact 2-Row Selector & Pill Filter Bar */}
+          <section
+            className="card"
+            style={{
+              padding: '8px 10px',
+              marginBottom: 8,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 7,
+            }}
+          >
+            {/* Row 1: League & Club Side-by-Side */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                gap: 6,
+              }}
+            >
+              <select
+                className="select"
+                aria-label="Liga wählen"
+                style={{ padding: '6px 8px', fontSize: 12.5, minWidth: 0, width: '100%' }}
+                value={selectedLeagueId}
+                onChange={(e) => {
+                  setSelectedLeagueId(e.target.value);
+                  setSelectedClubId('');
+                }}
+              >
+                {browsableLeagues.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
 
-              <label className="field">
-                <span className="field__label">Verein wählen</span>
-                <select
-                  className="select"
-                  value={effectiveClubId}
-                  onChange={(e) => setSelectedClubId(e.target.value)}
-                >
-                  {leagueClubs.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.town})
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <select
+                className="select"
+                aria-label="Verein wählen"
+                style={{ padding: '6px 8px', fontSize: 12.5, minWidth: 0, width: '100%' }}
+                value={effectiveClubId}
+                onChange={(e) => setSelectedClubId(e.target.value)}
+              >
+                {leagueClubs.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.town})
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <label className="field">
-                <span className="field__label">Position</span>
-                <select
-                  className="select"
-                  value={posFilter}
-                  onChange={(e) => setPosFilter(e.target.value as 'ALL' | Position)}
-                >
-                  <option value="ALL">Alle Positionen</option>
-                  <option value="TW">Torwart (TW)</option>
-                  <option value="ABW">Abwehr (ABW)</option>
-                  <option value="MIT">Mittelfeld (MIT)</option>
-                  <option value="STU">Sturm (STU)</option>
-                </select>
-              </label>
+            {/* Row 2: Compact Scrollable Pos & Role Pill Filters */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 4,
+                overflowX: 'auto',
+                WebkitOverflowScrolling: 'touch',
+                paddingBottom: 1,
+              }}
+              role="group"
+              aria-label="Position und Rolle filtern"
+            >
+              {(['ALL', 'TW', 'ABW', 'MIT', 'STU'] as const).map((pos) => {
+                const isActive = posFilter === pos;
+                return (
+                  <button
+                    key={pos}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setPosFilter(pos)}
+                    style={{
+                      flexShrink: 0,
+                      border: `1px solid ${isActive ? 'var(--brand-primary)' : 'var(--border-subtle)'}`,
+                      background: isActive ? 'var(--brand-primary)' : 'var(--bg-canvas)',
+                      color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      padding: '3px 8px',
+                      borderRadius: 'var(--radius-pill)',
+                      whiteSpace: 'nowrap',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {pos === 'ALL' ? 'Alle' : pos}
+                  </button>
+                );
+              })}
 
-              <label className="field">
-                <span className="field__label">Spielzeit-Rolle</span>
-                <select
-                  className="select"
-                  value={roleFilter}
-                  onChange={(e) =>
-                    setRoleFilter(e.target.value as 'ALL' | PlayingTimeRole)
-                  }
-                >
-                  <option value="ALL">Alle Rollen</option>
-                  <option value="Bankdrücker">Bankdrücker</option>
-                  <option value="Rotation">Rotation</option>
-                  <option value="Stammspieler">Stammspieler</option>
-                </select>
-              </label>
+              <span
+                aria-hidden="true"
+                style={{
+                  width: 1,
+                  height: 14,
+                  background: 'var(--border-subtle)',
+                  flexShrink: 0,
+                  margin: '0 2px',
+                }}
+              />
+
+              {(
+                [
+                  { value: 'ALL', label: 'Alle Rollen' },
+                  { value: 'Bankdrücker', label: 'Bank' },
+                  { value: 'Rotation', label: 'Rotation' },
+                  { value: 'Stammspieler', label: 'Stamm' },
+                ] as const
+              ).map((role) => {
+                const isActive = roleFilter === role.value;
+                return (
+                  <button
+                    key={role.value}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setRoleFilter(role.value)}
+                    style={{
+                      flexShrink: 0,
+                      border: `1px solid ${isActive ? 'var(--brand-accent)' : 'var(--border-subtle)'}`,
+                      background: isActive ? 'var(--brand-accent)' : 'var(--bg-canvas)',
+                      color: isActive ? '#ffffff' : 'var(--text-secondary)',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      padding: '3px 8px',
+                      borderRadius: 'var(--radius-pill)',
+                      whiteSpace: 'nowrap',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {role.label}
+                  </button>
+                );
+              })}
             </div>
           </section>
 
@@ -471,23 +549,33 @@ export function RecruitingView({
               <div
                 className="card__header"
                 style={{
-                  padding: '12px 14px',
+                  padding: '8px 12px',
                   marginBottom: 0,
                   borderBottom: '1px solid var(--border-subtle)',
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <ClubCrestFromClub club={targetClub} size="sm" />
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: 15 }}>{targetClub.name}</div>
-                    <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                      Stimmung {targetClub.teamMood}/100 · Sportplatz{' '}
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <ClubCrestFromClub club={targetClub} size="xs" />
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 700,
+                        fontSize: 13.5,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {targetClub.name}
+                    </div>
+                    <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                      Stimmung {targetClub.teamMood} · Anlage{' '}
                       {getFacilityScore(targetClub.facilities).toFixed(1)}/10
                     </div>
                   </div>
                 </div>
-                <span className="pill pill--neutral tnum">
-                  {filteredPlayers.length} Spieler
+                <span className="pill pill--neutral tnum" style={{ fontSize: 11, flexShrink: 0 }}>
+                  {filteredPlayers.length} Sp.
                 </span>
               </div>
 

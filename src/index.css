@@ -351,14 +351,14 @@ button {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
+    gap: 8px;
     position: sticky;
     top: 0;
     z-index: 25;
     background: var(--surface-topbar);
     color: #ffffff;
-    padding: 10px 14px;
-    padding-top: calc(10px + env(safe-area-inset-top));
+    padding: 8px 12px;
+    padding-top: calc(8px + env(safe-area-inset-top));
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     box-shadow: var(--shadow-xs);
   }
@@ -405,11 +405,11 @@ button {
 
   .main-content {
     margin-left: 0;
-    padding: 14px 14px calc(88px + env(safe-area-inset-bottom));
+    padding: 10px 10px calc(76px + env(safe-area-inset-bottom));
   }
 
   .main-container {
-    gap: 14px;
+    gap: 8px;
   }
 
   .bottom-nav {
@@ -905,13 +905,13 @@ button {
 }
 
 @media (max-width: 680px) {
-  .hero-banner {
+  .hero-banner:not(.hero-banner--compact) {
     padding: 16px;
   }
   .hero-banner__name {
     font-size: 20px;
   }
-  .hero-banner__stats {
+  .hero-banner__stats:not(.hero-banner__stats--tight) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -2480,7 +2480,7 @@ button {
 
 @media (max-width: 480px) {
   .mini-standings__header {
-    padding: 14px 14px 10px;
+    padding: 12px 12px 8px;
   }
   .mini-standings__table {
     font-size: 13px;
@@ -2492,4 +2492,103 @@ button {
   }
 }
 
+/* ===========================
+   GLOBAL MOBILE DENSITY
+   Shared by ClubView, RecruitingView, YouthAcademyView, SquadView & LeaguesView
+   =========================== */
 
+@media (max-width: 680px) {
+  .card {
+    padding: 12px;
+    border-radius: 13px;
+  }
+
+  .card--compact {
+    padding: 11px 12px;
+  }
+
+  .card--flush {
+    padding: 0;
+  }
+
+  .card__header {
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .card__title {
+    font-size: 15.5px;
+    gap: 6px;
+  }
+
+  .card__subtitle {
+    font-size: 12px;
+    margin-top: 1px;
+  }
+
+  .section-header {
+    gap: 8px;
+    align-items: center;
+  }
+
+  .section-title {
+    font-size: 19px;
+  }
+
+  .section-lead {
+    font-size: 12.5px;
+    margin-top: 2px;
+  }
+
+  .segmented {
+    padding: 2px;
+    border-radius: 9px;
+    gap: 2px;
+  }
+
+  .segmented__btn {
+    font-size: 12px;
+    padding: 6px 10px;
+    border-radius: 7px;
+  }
+
+  .tabs-bar {
+    gap: 5px;
+    padding-bottom: 2px;
+  }
+
+  .tab-btn {
+    font-size: 12.5px;
+    padding: 6px 11px;
+  }
+
+  .stat-tile {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+
+  .stat-tile__value {
+    font-size: 17px;
+  }
+
+  .stat-tile__icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+
+  .info-banner {
+    padding: 10px 12px;
+    gap: 9px;
+    font-size: 12.5px;
+  }
+
+  .grid-2,
+  .grid-3 {
+    gap: 10px;
+  }
+
+  .grid-4 {
+    gap: 8px;
+  }
+}
