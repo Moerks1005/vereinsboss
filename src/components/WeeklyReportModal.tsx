@@ -1,26 +1,31 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   Activity,
-  ArrowRight,
+  BatteryCharging,
   CheckCircle2,
-  ChevronLeft,
   Dumbbell,
   HeartPulse,
   MessageCircle,
+  Play,
   Sparkles,
   Trophy,
   UserCheck,
+  UserMinus,
   UserPlus,
   X,
 } from 'lucide-react';
 import type {
   GameState,
   MoodEvent,
-  TrainingFocus,
+  PlayerDeparture,
   UserMatchReport,
   WeeklySummary,
 } from '../engine/types';
 import { PERSONALITY_META } from '../engine/amateurSystem';
+import {
+  TRAINING_FOCUS_CONFIG,
+  getClubAverageStamina,
+} from '../engine/simulation';
 import { ClubCrestFromClub } from './ClubCrest';
 import { formatEuro } from './formatters';
 
@@ -29,22 +34,8 @@ export interface WeeklyReportModalProps {
   summaries: WeeklySummary[];
   isOpen: boolean;
   onClose: () => void;
+  onAdvanceNextWeek?: () => void;
 }
-
-type StepId = 'training' | 'matches' | 'events';
-
-interface StepDef {
-  id: StepId;
-  label: string;
-  count?: number;
-}
-
-const TRAINING_FOCUS_LABELS: Record<TrainingFocus, string> = {
-  balanced: 'Ausgewogen',
-  technique: 'Technik',
-  fitness: 'Kondition',
-  teamspirit: 'Teamgeist',
-};
 
 function formatSigned(val: number): string {
   return val > 0 ? `+${val}` : `${val}`;
@@ -60,12 +51,11 @@ export function WeeklyReportModal({
   summaries,
   isOpen,
   onClose,
+  onAdvanceNextWeek,
 }: WeeklyReportModalProps) {
-  const [stepIndex, setStepIndex] = useState(0);
-
   const userClub = state.clubs[state.userClubId];
 
-  // Aggregate data across simulated weeks
+  // Aggregate data across simulated weeks into a single scannable view
   const aggregated = useMemo(() => {
     let totalMoodDelta = 0;
     let totalFormDelta = 0;
@@ -88,6 +78,8 @@ export function WeeklyReportModal({
     const matches: { weekLabel: string; report: UserMatchReport }[] = [];
     const moodEvents: { weekLabel: string; event: MoodEvent }[] = [];
     const transferArrivals: { weekLabel: string; text: string }[] = [];
+    const departures: { weekLabel: string; departure: PlayerDeparture }[] = [];
+    const monthlyFinances: NonNullable<WeeklySummary['monthlyFinance']>[] = [];
     const newTrialists: { weekLabel: string; text: string }[] = [];
     const notes: { weekLabel: string; text: string }[] = [];
 
@@ -112,6 +104,12 @@ export function WeeklyReportModal({
       for (const arr of s.transferArrivals) {
         transferArrivals.push({ weekLabel: s.weekLabel, text: arr });
       }
+      for (const dep of s.departures ?? []) {
+        departures.push({ weekLabel: s.weekLabel, departure: dep });
+      }
+      if (s.monthlyFinance) {
+        monthlyFinances.push(s.monthlyFinance);
+      }
       for (const tr of s.newTrialists) {
         newTrialists.push({ weekLabel: s.weekLabel, text: tr });
       }
@@ -132,39 +130,12 @@ export function WeeklyReportModal({
       matches,
       moodEvents,
       transferArrivals,
+      departures,
+      monthlyFinances,
       newTrialists,
       notes,
     };
   }, [summaries]);
-
-  // Build steps dynamically — skip Matches if none played, skip Events if empty
-  const steps = useMemo<StepDef[]>(() => {
-    const list: StepDef[] = [{ id: 'training', label: 'Training & Kader' }];
-    if (aggregated.matches.length > 0) {
-      list.push({
-        id: 'matches',
-        label: 'Spiele',
-        count: aggregated.matches.length,
-      });
-    }
-    const eventsTotal =
-      aggregated.moodEvents.length +
-      aggregated.transferArrivals.length +
-      aggregated.newTrialists.length +
-      aggregated.notes.length;
-    if (eventsTotal > 0) {
-      list.push({
-        id: 'events',
-        label: 'Ereignisse & Transfers',
-        count: eventsTotal,
-      });
-    }
-    return list;
-  }, [aggregated]);
-
-  const safeStepIndex = Math.min(stepIndex, Math.max(0, steps.length - 1));
-  const currentStep = steps[safeStepIndex];
-  const isLastStep = safeStepIndex >= steps.length - 1;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -182,7 +153,7 @@ export function WeeklyReportModal({
     };
   }, [isOpen, onClose]);
 
-  if (!isOpen || summaries.length === 0 || !currentStep) return null;
+  if (!isOpen || summaries.length === 0) return null;
 
   const firstSummary = summaries[0];
   const lastSummary = summaries[summaries.length - 1];
@@ -192,6 +163,25 @@ export function WeeklyReportModal({
       : `${firstSummary.weekLabel} – ${lastSummary.weekLabel} (${summaries.length} Wochen)`;
 
   const activeFocus = lastSummary.training.focus;
+  const focusLabel = TRAINING_FOCUS_CONFIG[activeFocus]?.label ?? activeFocus;
+  const currentAvgStamina = getClubAverageStamina(userClub);
+  const staminaColor =
+    currentAvgStamina >= 75
+      ? 'var(--brand-accent)'
+      : currentAvgStamina >= 55
+        ? 'var(--accent-gold)'
+        : 'var(--accent-crimson)';
+
+  const hasAnyHighlights =
+    aggregated.matches.length > 0 ||
+    aggregated.departures.length > 0 ||
+    aggregated.developed.length > 0 ||
+    aggregated.injuries.length > 0 ||
+    aggregated.recovered.length > 0 ||
+    aggregated.transferArrivals.length > 0 ||
+    aggregated.newTrialists.length > 0 ||
+    aggregated.moodEvents.length > 0 ||
+    aggregated.notes.length > 0;
 
   return (
     <div
@@ -223,457 +213,473 @@ export function WeeklyReportModal({
           </button>
         </div>
 
-        {/* Stepper Indicator */}
-        {steps.length > 1 && (
-          <div className="stepper-bar" role="tablist" aria-label="Bericht-Schritte">
-            {steps.map((step, idx) => {
-              const isActive = idx === safeStepIndex;
-              const isDone = idx < safeStepIndex;
-              return (
-                <button
-                  key={step.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  className={`stepper-pill ${isActive ? 'is-active' : ''} ${
-                    isDone ? 'is-done' : ''
-                  }`}
-                  onClick={() => setStepIndex(idx)}
-                >
-                  <span className="stepper-pill__num tnum">{idx + 1}</span>
-                  <span>{step.label}</span>
-                  {step.count !== undefined && (
-                    <span className="stepper-pill__count tnum">{step.count}</span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Step Body */}
+        {/* Single-Page Scannable Body */}
         <div className="modal-panel__body stepper-modal__body">
-          {/* STEP 1: TRAINING & KADER */}
-          {currentStep.id === 'training' && (
-            <div className="report-section">
-              <div className="report-kpi-row">
-                <div className="report-kpi">
-                  <span className="report-kpi__label">
-                    <Dumbbell size={13} /> Trainingsfokus
-                  </span>
-                  <strong className="report-kpi__value">
-                    {TRAINING_FOCUS_LABELS[activeFocus]}
-                  </strong>
-                </div>
+          <div className="report-section">
+            {/* 1. Matches (shown first when played) */}
+            {aggregated.matches.length > 0 && (
+              <div className="report-block">
+                {aggregated.matches.map(({ weekLabel, report }, idx) => {
+                  const home = state.clubs[report.homeClubId];
+                  const away = state.clubs[report.awayClubId];
+                  if (!home || !away) return null;
+                  const isUserHome = report.homeClubId === userClub.id;
+                  const userGoals = isUserHome ? report.homeGoals : report.awayGoals;
+                  const oppGoals = isUserHome ? report.awayGoals : report.homeGoals;
+                  const outcome =
+                    userGoals > oppGoals
+                      ? { label: 'Sieg', cls: 'pill--green' }
+                      : userGoals < oppGoals
+                        ? { label: 'Niederlage', cls: 'pill--crimson' }
+                        : { label: 'Remis', cls: 'pill--gold' };
 
-                <div className="report-kpi">
-                  <span className="report-kpi__label">Stimmung Δ</span>
-                  <strong
-                    className="report-kpi__value tnum"
-                    style={{
-                      color:
-                        aggregated.totalMoodDelta > 0
-                          ? 'var(--brand-accent)'
-                          : aggregated.totalMoodDelta < 0
-                            ? 'var(--accent-crimson)'
-                            : 'var(--text-primary)',
-                    }}
-                  >
-                    {formatSigned(aggregated.totalMoodDelta)}
-                  </strong>
-                  <span className="report-kpi__sub tnum">
-                    Aktuell {userClub.teamMood}/100
-                  </span>
-                </div>
-
-                <div className="report-kpi">
-                  <span className="report-kpi__label">
-                    <Activity size={13} /> Form Ø
-                  </span>
-                  <strong
-                    className="report-kpi__value tnum"
-                    style={{
-                      color:
-                        aggregated.avgFormDelta > 0
-                          ? 'var(--brand-accent)'
-                          : aggregated.avgFormDelta < 0
-                            ? 'var(--accent-crimson)'
-                            : 'var(--text-primary)',
-                    }}
-                  >
-                    {formatSigned(aggregated.avgFormDelta)}
-                  </strong>
-                </div>
-              </div>
-
-              {/* Player Developments */}
-              {aggregated.developed.length > 0 && (
-                <div className="report-block">
-                  <div className="report-block__title">
-                    <Sparkles size={15} />
-                    <span>Spielerentwicklung ({aggregated.developed.length})</span>
-                  </div>
-                  <div className="report-list">
-                    {aggregated.developed.map((dev, idx) => (
-                      <div
-                        key={`${dev.playerId}-${idx}`}
-                        className={`report-list-item ${
-                          dev.isWonderkid ? 'report-list-item--wonderkid' : ''
-                        }`}
-                      >
-                        <div className="report-list-item__main">
-                          <strong>{dev.playerName}</strong>
-                          {dev.isWonderkid && (
-                            <span className="wonderkid-badge">
-                              <Sparkles size={11} />
-                              Wunderkind
+                  return (
+                    <article
+                      key={`${report.fixtureId}-${idx}`}
+                      className="report-match-card"
+                    >
+                      <div className="report-match-card__head">
+                        <div className="report-match-card__comp">
+                          <Trophy size={14} />
+                          <span>{report.competitionName}</span>
+                          {summaries.length > 1 && (
+                            <span className="report-match-card__week tnum">
+                              · {weekLabel}
                             </span>
                           )}
                         </div>
-                        <div className="report-list-item__right tnum">
-                          <span className="pill pill--green">
-                            {dev.oldRating} → {dev.newRating} (+
-                            {dev.newRating - dev.oldRating})
+                        <span className={`pill ${outcome.cls}`}>{outcome.label}</span>
+                      </div>
+
+                      <div className="report-match-scoreline">
+                        <div className="report-match-team report-match-team--home">
+                          <span
+                            className={
+                              home.id === userClub.id ? 'report-match-team__user' : ''
+                            }
+                          >
+                            {home.name}
+                          </span>
+                          <ClubCrestFromClub club={home} size="xs" />
+                        </div>
+                        <div className="report-match-digits tnum">
+                          {report.homeGoals} : {report.awayGoals}
+                        </div>
+                        <div className="report-match-team report-match-team--away">
+                          <ClubCrestFromClub club={away} size="xs" />
+                          <span
+                            className={
+                              away.id === userClub.id ? 'report-match-team__user' : ''
+                            }
+                          >
+                            {away.name}
                           </span>
                         </div>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
 
-              {/* New Injuries */}
-              {aggregated.injuries.length > 0 && (
-                <div className="report-block">
-                  <div className="report-block__title report-block__title--danger">
-                    <HeartPulse size={15} />
-                    <span>Neue Verletzungen ({aggregated.injuries.length})</span>
-                  </div>
-                  <div className="report-list">
-                    {aggregated.injuries.map((inj, idx) => (
-                      <div
-                        key={`${inj.playerId}-${idx}`}
-                        className="report-list-item report-list-item--danger"
-                      >
-                        <div className="report-list-item__main">
-                          <strong>{inj.playerName}</strong>
-                          <span className="report-list-item__sub">
-                            {inj.injuryName}
-                          </span>
+                      {report.events.length > 0 && (
+                        <div className="match-events-list report-match-events">
+                          {report.events.map((ev, evIdx) => {
+                            const clubShort = state.clubs[ev.clubId]?.shortName ?? '';
+                            return (
+                              <span
+                                key={`${ev.minute}-${ev.playerName}-${evIdx}`}
+                                className="match-event-chip"
+                              >
+                                <span className="match-event-chip__min">
+                                  {ev.minute}&apos;
+                                </span>
+                                {ev.type === 'goal' ? (
+                                  <span aria-label="Tor">⚽</span>
+                                ) : ev.type === 'yellow' ? (
+                                  <span
+                                    className="match-event-chip__card match-event-chip__card--yellow"
+                                    aria-label="Gelbe Karte"
+                                  />
+                                ) : (
+                                  <span
+                                    className="match-event-chip__card match-event-chip__card--red"
+                                    aria-label="Rote Karte"
+                                  />
+                                )}
+                                <strong>{ev.playerName}</strong>
+                                {clubShort && (
+                                  <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
+                                    [{clubShort}]
+                                  </span>
+                                )}
+                              </span>
+                            );
+                          })}
                         </div>
-                        <span className="injury-badge tnum">
-                          {inj.weeks} {inj.weeks === 1 ? 'Wo.' : 'Wo.'} Ausfall
+                      )}
+
+                      <div className="report-match-meta tnum">
+                        <span>Zuschauer: {report.attendance.toLocaleString('de-DE')}</span>
+                        <span>·</span>
+                        <span
+                          style={{
+                            color:
+                              report.netIncome > 0
+                                ? 'var(--brand-accent)'
+                                : report.netIncome < 0
+                                  ? 'var(--accent-crimson)'
+                                  : 'var(--text-secondary)',
+                          }}
+                        >
+                          Kasse: {formatSignedEuro(report.netIncome)}
                         </span>
+                        <span>·</span>
+                        <span>Stimmung: {formatSigned(report.moodDelta)}</span>
                       </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+                    </article>
+                  );
+                })}
+              </div>
+            )}
 
-              {/* Recovered Players */}
-              {aggregated.recovered.length > 0 && (
-                <div className="report-block">
-                  <div className="report-block__title report-block__title--success">
-                    <CheckCircle2 size={15} />
-                    <span>Wieder fit ({aggregated.recovered.length})</span>
-                  </div>
-                  <div className="report-chips-wrap">
-                    {aggregated.recovered.map((rec, idx) => (
-                      <span key={`${rec.playerName}-${idx}`} className="pill pill--green">
-                        ✓ {rec.playerName}
+            {/* 2. Compact Training & Fitness KPIs */}
+            <div className="report-kpi-row" style={{ gridTemplateColumns: 'repeat(4, minmax(0, 1fr))' }}>
+              <div className="report-kpi">
+                <span className="report-kpi__label">
+                  <Dumbbell size={12} /> Fokus
+                </span>
+                <strong className="report-kpi__value" style={{ fontSize: 14 }}>
+                  {focusLabel}
+                </strong>
+              </div>
+
+              <div className="report-kpi">
+                <span className="report-kpi__label">
+                  <BatteryCharging size={12} /> Frische Ø
+                </span>
+                <strong
+                  className="report-kpi__value tnum"
+                  style={{ color: staminaColor }}
+                >
+                  {currentAvgStamina}%
+                </strong>
+              </div>
+
+              <div className="report-kpi">
+                <span className="report-kpi__label">Stimmung</span>
+                <strong
+                  className="report-kpi__value tnum"
+                  style={{
+                    color:
+                      aggregated.totalMoodDelta > 0
+                        ? 'var(--brand-accent)'
+                        : aggregated.totalMoodDelta < 0
+                          ? 'var(--accent-crimson)'
+                          : 'var(--text-primary)',
+                  }}
+                >
+                  {userClub.teamMood}
+                  <span style={{ fontSize: 11, fontWeight: 500, marginLeft: 3 }}>
+                    ({formatSigned(aggregated.totalMoodDelta)})
+                  </span>
+                </strong>
+              </div>
+
+              <div className="report-kpi">
+                <span className="report-kpi__label">
+                  <Activity size={12} /> Form Δ
+                </span>
+                <strong
+                  className="report-kpi__value tnum"
+                  style={{
+                    color:
+                      aggregated.avgFormDelta > 0
+                        ? 'var(--brand-accent)'
+                        : aggregated.avgFormDelta < 0
+                          ? 'var(--accent-crimson)'
+                          : 'var(--text-primary)',
+                  }}
+                >
+                  {formatSigned(aggregated.avgFormDelta)}
+                </strong>
+              </div>
+            </div>
+
+            {/* 2b. Compact Monthly Finance Settlement (every 4 weeks) */}
+            {aggregated.monthlyFinances.length > 0 && (
+              <div className="report-list">
+                {aggregated.monthlyFinances.map((mf, idx) => (
+                  <div key={`mf-${mf.week}-${idx}`} className="report-list-item">
+                    <div className="report-list-item__main">
+                      <strong>Monatsabrechnung</strong>
+                      <span className="report-list-item__sub tnum">
+                        Mitglieder: {mf.memberCount.toLocaleString('de-DE')} (
+                        {formatSigned(mf.memberDelta)}) · Einnahmen{' '}
+                        {formatEuro(mf.totalIncome)} − Kosten{' '}
+                        {formatEuro(mf.totalExpenses)}
                       </span>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {aggregated.developed.length === 0 &&
-                aggregated.injuries.length === 0 &&
-                aggregated.recovered.length === 0 && (
-                  <div className="report-quiet-note">
-                    <CheckCircle2 size={16} />
-                    <span>
-                      Ruhige Trainingsphase — alle Spieler im Plan, keine neuen
-                      Verletzungen.
+                    </div>
+                    <span
+                      className={`pill tnum ${
+                        mf.netMonthly >= 0 ? 'pill--green' : 'pill--crimson'
+                      }`}
+                    >
+                      {formatSignedEuro(mf.netMonthly)}
                     </span>
                   </div>
-                )}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
 
-          {/* STEP 2: SPIELE */}
-          {currentStep.id === 'matches' && (
-            <div className="report-section">
-              {aggregated.matches.map(({ weekLabel, report }, idx) => {
-                const home = state.clubs[report.homeClubId];
-                const away = state.clubs[report.awayClubId];
-                if (!home || !away) return null;
-                const isUserHome = report.homeClubId === userClub.id;
-                const userGoals = isUserHome ? report.homeGoals : report.awayGoals;
-                const oppGoals = isUserHome ? report.awayGoals : report.homeGoals;
-                const outcome =
-                  userGoals > oppGoals
-                    ? { label: 'Sieg', cls: 'pill--green' }
-                    : userGoals < oppGoals
-                      ? { label: 'Niederlage', cls: 'pill--crimson' }
-                      : { label: 'Remis', cls: 'pill--gold' };
+            {/* 3. Departures (Senior & Youth) */}
+            {aggregated.departures.length > 0 && (
+              <div className="report-block">
+                <div className="report-block__title report-block__title--danger">
+                  <UserMinus size={15} />
+                  <span>Abgänge ({aggregated.departures.length})</span>
+                </div>
+                <div className="report-list">
+                  {aggregated.departures.map(({ departure: dep }, idx) => (
+                    <div
+                      key={`${dep.playerId}-${idx}`}
+                      className="report-list-item report-list-item--danger"
+                    >
+                      <div className="report-list-item__main">
+                        <strong>
+                          {dep.playerName}
+                          {dep.isYouth && dep.ageGroup ? ` (${dep.ageGroup})` : ''}
+                        </strong>
+                        <span className="report-list-item__sub">
+                          → {dep.destinationClubName} · {dep.reason}
+                        </span>
+                      </div>
+                      <span className="pill pill--crimson tnum">
+                        {dep.position} · {dep.rating}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
-                return (
-                  <article
-                    key={`${report.fixtureId}-${idx}`}
-                    className="report-match-card"
-                  >
-                    <div className="report-match-card__head">
-                      <div className="report-match-card__comp">
-                        <Trophy size={14} />
-                        <span>{report.competitionName}</span>
-                        {summaries.length > 1 && (
-                          <span className="report-match-card__week tnum">
-                            · {weekLabel}
+            {/* 4. Player Developments */}
+            {aggregated.developed.length > 0 && (
+              <div className="report-block">
+                <div className="report-block__title">
+                  <Sparkles size={15} />
+                  <span>Spielerentwicklung ({aggregated.developed.length})</span>
+                </div>
+                <div className="report-list">
+                  {aggregated.developed.map((dev, idx) => (
+                    <div
+                      key={`${dev.playerId}-${idx}`}
+                      className={`report-list-item ${
+                        dev.isWonderkid ? 'report-list-item--wonderkid' : ''
+                      }`}
+                    >
+                      <div className="report-list-item__main">
+                        <strong>{dev.playerName}</strong>
+                        {dev.isWonderkid && (
+                          <span className="wonderkid-badge">
+                            <Sparkles size={11} />
+                            Wunderkind
                           </span>
                         )}
                       </div>
-                      <span className={`pill ${outcome.cls}`}>{outcome.label}</span>
-                    </div>
-
-                    <div className="report-match-scoreline">
-                      <div className="report-match-team report-match-team--home">
-                        <span
-                          className={
-                            home.id === userClub.id ? 'report-match-team__user' : ''
-                          }
-                        >
-                          {home.name}
-                        </span>
-                        <ClubCrestFromClub club={home} size="xs" />
-                      </div>
-                      <div className="report-match-digits tnum">
-                        {report.homeGoals} : {report.awayGoals}
-                      </div>
-                      <div className="report-match-team report-match-team--away">
-                        <ClubCrestFromClub club={away} size="xs" />
-                        <span
-                          className={
-                            away.id === userClub.id ? 'report-match-team__user' : ''
-                          }
-                        >
-                          {away.name}
+                      <div className="report-list-item__right tnum">
+                        <span className="pill pill--green">
+                          {dev.oldRating} → {dev.newRating} (+
+                          {dev.newRating - dev.oldRating})
                         </span>
                       </div>
                     </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
-                    {report.events.length > 0 && (
-                      <div className="match-events-list report-match-events">
-                        {report.events.map((ev, evIdx) => {
-                          const clubShort = state.clubs[ev.clubId]?.shortName ?? '';
-                          return (
-                            <span
-                              key={`${ev.minute}-${ev.playerName}-${evIdx}`}
-                              className="match-event-chip"
-                            >
-                              <span className="match-event-chip__min">
-                                {ev.minute}&apos;
-                              </span>
-                              {ev.type === 'goal' ? (
-                                <span aria-label="Tor">⚽</span>
-                              ) : ev.type === 'yellow' ? (
-                                <span
-                                  className="match-event-chip__card match-event-chip__card--yellow"
-                                  aria-label="Gelbe Karte"
-                                />
-                              ) : (
-                                <span
-                                  className="match-event-chip__card match-event-chip__card--red"
-                                  aria-label="Rote Karte"
-                                />
-                              )}
-                              <strong>{ev.playerName}</strong>
-                              {clubShort && (
-                                <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
-                                  [{clubShort}]
-                                </span>
-                              )}
-                            </span>
-                          );
-                        })}
+            {/* 5. Injuries & Recoveries */}
+            {aggregated.injuries.length > 0 && (
+              <div className="report-block">
+                <div className="report-block__title report-block__title--danger">
+                  <HeartPulse size={15} />
+                  <span>Neue Verletzungen ({aggregated.injuries.length})</span>
+                </div>
+                <div className="report-list">
+                  {aggregated.injuries.map((inj, idx) => (
+                    <div
+                      key={`${inj.playerId}-${idx}`}
+                      className="report-list-item report-list-item--danger"
+                    >
+                      <div className="report-list-item__main">
+                        <strong>{inj.playerName}</strong>
+                        <span className="report-list-item__sub">
+                          {inj.injuryName}
+                        </span>
                       </div>
-                    )}
-
-                    <div className="report-match-meta tnum">
-                      <span>Zuschauer: {report.attendance.toLocaleString('de-DE')}</span>
-                      <span>·</span>
-                      <span
-                        style={{
-                          color:
-                            report.netIncome > 0
-                              ? 'var(--brand-accent)'
-                              : report.netIncome < 0
-                                ? 'var(--accent-crimson)'
-                                : 'var(--text-secondary)',
-                        }}
-                      >
-                        Kasse: {formatSignedEuro(report.netIncome)}
+                      <span className="injury-badge tnum">
+                        {inj.weeks} Wo. Ausfall
                       </span>
-                      <span>·</span>
-                      <span>Stimmung: {formatSigned(report.moodDelta)}</span>
                     </div>
-                  </article>
-                );
-              })}
-            </div>
-          )}
-
-          {/* STEP 3: EREIGNISSE & TRANSFERS */}
-          {currentStep.id === 'events' && (
-            <div className="report-section">
-              {aggregated.transferArrivals.length > 0 && (
-                <div className="report-block">
-                  <div className="report-block__title report-block__title--success">
-                    <UserCheck size={15} />
-                    <span>Neuzugänge (Vorverträge)</span>
-                  </div>
-                  <div className="report-list">
-                    {aggregated.transferArrivals.map((item, idx) => (
-                      <div key={idx} className="report-list-item">
-                        <span>{item.text}</span>
-                        <span className="pill pill--green">Neu im Kader</span>
-                      </div>
-                    ))}
-                  </div>
+                  ))}
                 </div>
-              )}
+              </div>
+            )}
 
-              {aggregated.newTrialists.length > 0 && (
-                <div className="report-block">
-                  <div className="report-block__title">
-                    <UserPlus size={15} />
-                    <span>Neue Probespieler</span>
-                  </div>
-                  <div className="report-list">
-                    {aggregated.newTrialists.map((item, idx) => (
-                      <div key={idx} className="report-list-item">
-                        <span>{item.text}</span>
-                        <span className="pill pill--gold">Probetraining</span>
-                      </div>
-                    ))}
-                  </div>
+            {aggregated.recovered.length > 0 && (
+              <div className="report-block">
+                <div className="report-block__title report-block__title--success">
+                  <CheckCircle2 size={15} />
+                  <span>Wieder fit ({aggregated.recovered.length})</span>
                 </div>
-              )}
+                <div className="report-chips-wrap">
+                  {aggregated.recovered.map((rec, idx) => (
+                    <span key={`${rec.playerName}-${idx}`} className="pill pill--green">
+                      ✓ {rec.playerName}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
 
-              {aggregated.moodEvents.length > 0 && (
-                <div className="report-block">
-                  <div className="report-block__title">
-                    <MessageCircle size={15} />
-                    <span>Kabinen- &amp; Spielertyp-Ereignisse</span>
-                  </div>
-                  <div className="report-events-stack">
-                    {aggregated.moodEvents.map(({ event: ev }) => {
-                      const evMeta = PERSONALITY_META[ev.personality];
-                      return (
-                        <article
-                          key={ev.id}
-                          className={`mood-event-card mood-event-card--compact ${
-                            ev.moodDelta < 0
-                              ? 'mood-event-card--negative'
-                              : ev.moodDelta === 0
-                                ? 'mood-event-card--neutral'
-                                : ''
-                          }`}
-                        >
-                          <div className="mood-event-card__top">
-                            <div className="mood-event-card__who">
-                              <strong>{ev.playerName}</strong>
-                              {evMeta && (
-                                <span
-                                  className={`personality-badge personality-badge--${evMeta.moodTone}`}
-                                >
-                                  {evMeta.label}
-                                </span>
-                              )}
-                            </div>
-                            <span
-                              className={`pill tnum ${
-                                ev.moodDelta > 0
-                                  ? 'pill--green'
-                                  : ev.moodDelta < 0
-                                    ? 'pill--crimson'
-                                    : 'pill--gold'
-                              }`}
-                            >
-                              Stimmung {formatSigned(ev.moodDelta)}
-                            </span>
+            {/* 6. Transfers & Trialists */}
+            {aggregated.transferArrivals.length > 0 && (
+              <div className="report-block">
+                <div className="report-block__title report-block__title--success">
+                  <UserCheck size={15} />
+                  <span>Neuzugänge (Vorverträge)</span>
+                </div>
+                <div className="report-list">
+                  {aggregated.transferArrivals.map((item, idx) => (
+                    <div key={idx} className="report-list-item">
+                      <span>{item.text}</span>
+                      <span className="pill pill--green">Neu</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {aggregated.newTrialists.length > 0 && (
+              <div className="report-block">
+                <div className="report-block__title">
+                  <UserPlus size={15} />
+                  <span>Neue Probespieler</span>
+                </div>
+                <div className="report-list">
+                  {aggregated.newTrialists.map((item, idx) => (
+                    <div key={idx} className="report-list-item">
+                      <span>{item.text}</span>
+                      <span className="pill pill--gold">Probetraining</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 7. Mood Events */}
+            {aggregated.moodEvents.length > 0 && (
+              <div className="report-block">
+                <div className="report-block__title">
+                  <MessageCircle size={15} />
+                  <span>Kabinen-Ereignisse</span>
+                </div>
+                <div className="report-events-stack">
+                  {aggregated.moodEvents.map(({ event: ev }) => {
+                    const evMeta = PERSONALITY_META[ev.personality];
+                    return (
+                      <article
+                        key={ev.id}
+                        className={`mood-event-card mood-event-card--compact ${
+                          ev.moodDelta < 0
+                            ? 'mood-event-card--negative'
+                            : ev.moodDelta === 0
+                              ? 'mood-event-card--neutral'
+                              : ''
+                        }`}
+                      >
+                        <div className="mood-event-card__top">
+                          <div className="mood-event-card__who">
+                            <strong>{ev.playerName}</strong>
+                            {evMeta && (
+                              <span
+                                className={`personality-badge personality-badge--${evMeta.moodTone}`}
+                              >
+                                {evMeta.label}
+                              </span>
+                            )}
                           </div>
-                          <div className="mood-event-card__title">{ev.title}</div>
-                          <p className="mood-event-card__body">{ev.description}</p>
-                        </article>
-                      );
-                    })}
-                  </div>
+                          <span
+                            className={`pill tnum ${
+                              ev.moodDelta > 0
+                                ? 'pill--green'
+                                : ev.moodDelta < 0
+                                  ? 'pill--crimson'
+                                  : 'pill--gold'
+                            }`}
+                          >
+                            Stimmung {formatSigned(ev.moodDelta)}
+                          </span>
+                        </div>
+                        <div className="mood-event-card__title">{ev.title}</div>
+                        <p className="mood-event-card__body">{ev.description}</p>
+                      </article>
+                    );
+                  })}
                 </div>
-              )}
+              </div>
+            )}
 
-              {aggregated.notes.length > 0 && (
-                <div className="report-block">
-                  <div className="report-block__title">
-                    <Sparkles size={15} />
-                    <span>Weitere Meldungen</span>
-                  </div>
-                  <div className="report-list">
-                    {aggregated.notes.map((note, idx) => (
-                      <div key={idx} className="report-list-item">
-                        <span>{note.text}</span>
-                      </div>
-                    ))}
-                  </div>
+            {/* 8. Notes */}
+            {aggregated.notes.length > 0 && (
+              <div className="report-block">
+                <div className="report-list">
+                  {aggregated.notes.map((note, idx) => (
+                    <div key={idx} className="report-list-item">
+                      <span>{note.text}</span>
+                    </div>
+                  ))}
                 </div>
-              )}
-            </div>
-          )}
+              </div>
+            )}
+
+            {!hasAnyHighlights && (
+              <div className="report-quiet-note">
+                <CheckCircle2 size={16} />
+                <span>
+                  Ruhige Trainingsphase — alle Spieler im Plan, keine besonderen
+                  Vorkommnisse.
+                </span>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Footer with Stepper Controls */}
+        {/* Fast 1-Click Footer */}
         <div className="modal-panel__footer stepper-modal__footer">
           <div className="stepper-modal__footer-left">
-            {safeStepIndex > 0 ? (
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={() => setStepIndex((i) => Math.max(0, i - 1))}
-              >
-                <ChevronLeft size={16} />
-                Zurück
-              </button>
-            ) : !isLastStep ? (
-              <button
-                type="button"
-                className="btn btn--ghost btn--sm"
-                onClick={onClose}
-              >
-                Überspringen
-              </button>
-            ) : (
-              <span />
-            )}
+            <button
+              type="button"
+              className="btn btn--secondary btn--sm"
+              onClick={onClose}
+            >
+              Schließen
+            </button>
           </div>
 
           <div className="stepper-modal__footer-right">
-            {isLastStep ? (
+            {onAdvanceNextWeek && state.phase !== 'season_end' ? (
               <button
                 type="button"
                 className="btn btn--primary"
-                onClick={onClose}
+                onClick={onAdvanceNextWeek}
               >
-                Zur nächsten Woche
-                <ArrowRight size={16} />
+                <Play size={15} />
+                Nächste Woche
               </button>
             ) : (
               <button
                 type="button"
                 className="btn btn--primary"
-                onClick={() => setStepIndex((i) => Math.min(steps.length - 1, i + 1))}
+                onClick={onClose}
               >
-                Weiter
-                <ArrowRight size={16} />
+                Verstanden
               </button>
             )}
           </div>

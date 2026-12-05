@@ -25,6 +25,7 @@ import {
   getSeasonScheduleMap,
 } from './calendar.ts';
 import { createInitialYouthAcademy } from './youthAcademy.ts';
+import { createInitialClubFinances } from './finances.ts';
 
 let uidCounter = 1;
 
@@ -192,6 +193,10 @@ export function generateSinglePlayer(
     playingTimeRole: 'Rotation',
     joinedSeason: season,
     isTrialist: isTrialist ? true : undefined,
+    stamina: randInt(82, 96),
+    morale: randInt(66, 82),
+    unhappyWeeks: 0,
+    wantsToLeave: false,
   };
 }
 
@@ -782,6 +787,7 @@ export function createInitialGameState(config: NewGameConfig): GameState {
     },
   ];
 
+  userClub.finances = createInitialClubFinances(userClub, userLeague.tier);
   const youthAcademy = createInitialYouthAcademy(userClub, userLeague.tier);
   const schedule = getSeasonScheduleMap(maxMatchdays);
   const scheduledFriendlies = generateSeasonalFriendlies(

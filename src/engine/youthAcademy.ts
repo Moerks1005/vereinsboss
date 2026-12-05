@@ -8,6 +8,7 @@ import type {
   LeagueDebutRule,
   NewsItem,
   Player,
+  PlayerDeparture,
   PlayerPersonality,
   Position,
   YouthAcademyState,
@@ -462,6 +463,8 @@ export function generateYouthPlayer(
     appearances: 0,
     scoutedAtMatchday: matchday,
     origin,
+    impatience: 0,
+    wantsPromotion: false,
   };
 }
 
@@ -749,6 +752,10 @@ export function promoteYouthPlayerToFirstTeam(
     redCards: 0,
     playingTimeRole: 'Rotation',
     joinedSeason: next.season,
+    stamina: 92,
+    morale: 85,
+    unhappyWeeks: 0,
+    wantsToLeave: false,
   };
 
   nextClub.players.push(promotedPlayer);
@@ -1384,13 +1391,17 @@ export function advanceYouthAcademyForNewSeason(
     u15Template.length,
     Math.max(0, 10 - nextRosters.U15.length),
   );
-  const u15CohortTiers = buildCohortTalentTiers(neededU15, tier, youthPitch);
+  const effectiveU15Pitch = Math.min(
+    10,
+    youthPitch + (userClub.finances?.schoolYouthBonus ? 1 : 0),
+  );
+  const u15CohortTiers = buildCohortTalentTiers(neededU15, tier, effectiveU15Pitch);
   for (let i = 0; i < neededU15; i++) {
     nextRosters.U15.push(
       generateYouthPlayer(
         'U15',
         tier,
-        youthPitch,
+        effectiveU15Pitch,
         1,
         'akademie',
         u15Template[i],
@@ -1461,4 +1472,178 @@ export function advanceYouthAcademyForNewSeason(
       'club',
     );
   }
+}
+
+/**
+ * Evaluates youth players who feel ready for first-team football.
+ * If kept in the youth academy for too long without promotion, they become impatient
+ * and can be poached by rival clubs.
+ * Mutates the already-cloned state inside advanceWeek.
+ */
+export interface YouthDepartureCheckResult {
+  departures: PlayerDeparture[];
+  newlyImpatient: {
+    playerName: string;
+    ageGroup: YouthAgeGroup;
+    rating: number;
+  }[];
+}
+
+export function evaluateYouthDepartures(
+  state: GameState,
+  isTransferWindowOpen: boolean,
+): YouthDepartureCheckResult {
+  const academy = state.youthAcademy;
+  if (!academy) return { departures: [], newlyImpatient: [] };
+
+  const userClub = state.clubs[state.userClubId];
+  const userLeague = userClub ? state.leagues[userClub.leagueId] : undefined;
+  if (!userClub || !userLeague) return { departures: [], newlyImpatient: [] };
+
+  const tier = userLeague.tier;
+  const starterAvg = getTierStarterAverage(tier);
+
+  // Determine the 11th-strongest senior player's rating as a realistic benchmark
+  const sortedSeniorRatings = userClub.players
+    .map((p) => p.rating)
+    .sort((a, b) => b - a);
+  const senior11thRating =
+    sortedSeniorRatings[Math.min(10, Math.max(0, sortedSeniorRatings.length - 1))] ??
+    starterAvg;
+
+  // Potential rival destination clubs (same tier or 1 tier higher)
+  const rivalClubs = Object.values(state.clubs).filter((c) => {
+    if (c.id === userClub.id) return false;
+    const cTier = state.leagues[c.leagueId]?.tier ?? 8;
+    return cTier <= tier && cTier >= Math.max(1, tier - 1) && c.players.length < 24;
+  });
+
+  const departures: PlayerDeparture[] = [];
+  const newlyImpatient: YouthDepartureCheckResult['newlyImpatient'] = [];
+
+  for (const ageGroup of YOUTH_AGE_GROUPS) {
+    const team = academy.teams[ageGroup];
+    if (!team || team.players.length === 0) continue;
+
+    const teamAvgRating = getYouthTeamAverageRating(team);
+    const remaining: YouthPlayer[] = [];
+    let currentTeamSize = team.players.length;
+
+    for (const p of team.players) {
+      const eligibility = canYouthPlayerDebut(p, tier);
+      const outgrowing = isYouthPlayerOutgrowingLeague(p, tier, teamAvgRating);
+      const feelsReady =
+        eligibility.eligible &&
+        (outgrowing ||
+          p.rating >= senior11thRating - 2 ||
+          (p.age >= 19 && p.rating >= senior11thRating - 4));
+
+      let impatience = p.impatience ?? 0;
+
+      if (feelsReady) {
+        let gain = randInt(3, 6);
+        if (p.rating >= starterAvg) gain += 2;
+        if (p.age >= 19) gain += 1;
+        if (p.personality === 'Egoist' || p.personality === 'Systemsprenger') {
+          gain += 2;
+        } else if (p.personality === 'Lokalpatriot' || p.personality === 'Teamplayer') {
+          gain -= 1;
+        }
+        impatience = clamp(impatience + Math.max(2, gain), 0, 100);
+      } else {
+        impatience = Math.max(0, impatience - 3);
+      }
+
+      const wasWantsPromotion = Boolean(p.wantsPromotion);
+      p.impatience = impatience;
+      p.wantsPromotion = feelsReady && impatience >= 50;
+
+      if (!wasWantsPromotion && p.wantsPromotion) {
+        newlyImpatient.push({
+          playerName: p.name,
+          ageGroup,
+          rating: p.rating,
+        });
+      }
+
+      // Keep at least 6 players in a youth team
+      const canLeave =
+        feelsReady &&
+        impatience >= 80 &&
+        currentTeamSize > 6 &&
+        departures.length < 1;
+
+      if (canLeave) {
+        const baseChance = isTransferWindowOpen ? 0.16 : 0.05;
+        const extraChance = ((impatience - 80) / 20) * 0.12;
+        const leaveChance = clamp(baseChance + extraChance, 0.05, 0.28);
+
+        if (Math.random() < leaveChance) {
+          currentTeamSize -= 1;
+          const destClub =
+            rivalClubs.length > 0
+              ? rivalClubs[Math.floor(Math.random() * rivalClubs.length)]
+              : null;
+          const destName = destClub ? destClub.name : 'ein regionaler Konkurrent';
+
+          if (destClub) {
+            const transferredPlayer: Player = {
+              id: makeYouthId('pl'),
+              name: p.name,
+              age: p.age,
+              position: p.position,
+              rating: p.rating,
+              potentialMin: p.potentialMin,
+              potentialMax: p.potentialMax,
+              truePotential: p.truePotential,
+              loyalty: randInt(40, 70),
+              personality: p.personality,
+              form: clamp(p.form, 45, 90),
+              stamina: 90,
+              morale: 78,
+              unhappyWeeks: 0,
+              wantsToLeave: false,
+              appearances: 0,
+              starts: 0,
+              minutesPlayed: 0,
+              goals: 0,
+              assists: 0,
+              yellowCards: 0,
+              redCards: 0,
+              playingTimeRole: 'Rotation',
+              joinedSeason: state.season,
+            };
+            destClub.players.push(transferredPlayer);
+            recalculateSeniorRoles(destClub);
+          }
+
+          const reason = `Wartete zu lange auf Beförderung aus der ${ageGroup}`;
+          departures.push({
+            playerId: p.id,
+            playerName: p.name,
+            position: p.position,
+            rating: p.rating,
+            isYouth: true,
+            ageGroup,
+            destinationClubName: destName,
+            reason,
+          });
+
+          addAcademyNews(
+            state,
+            `Jugendtalent abgeworben: ${p.name} (${ageGroup}) geht!`,
+            `${p.name} (${p.position}, ${p.age} J., Stärke ${p.rating}) sah sich bereit für die 1. Mannschaft, wurde aber nicht hochgezogen und wechselt nun zu ${destName}.`,
+            'club',
+          );
+          continue;
+        }
+      }
+
+      remaining.push(p);
+    }
+
+    team.players = remaining;
+  }
+
+  return { departures, newlyImpatient };
 }

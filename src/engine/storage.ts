@@ -18,6 +18,7 @@ import {
   createInitialYouthAcademy,
   YOUTH_AGE_GROUPS,
 } from './youthAcademy.ts';
+import { ensureClubFinances } from './finances.ts';
 
 const SAVE_STORAGE_KEY = 'vereinsboss_save_v1';
 
@@ -46,6 +47,18 @@ function migratePlayer(player: Player): Player {
         : undefined,
     trainingProgress:
       typeof player.trainingProgress === 'number' ? player.trainingProgress : 0,
+    stamina:
+      typeof player.stamina === 'number' && Number.isFinite(player.stamina)
+        ? Math.max(0, Math.min(100, player.stamina))
+        : 88,
+    morale:
+      typeof player.morale === 'number' && Number.isFinite(player.morale)
+        ? Math.max(0, Math.min(100, player.morale))
+        : 72,
+    unhappyWeeks:
+      typeof player.unhappyWeeks === 'number' ? Math.max(0, player.unhappyWeeks) : 0,
+    wantsToLeave: Boolean(player.wantsToLeave),
+    leaveReason: player.wantsToLeave ? player.leaveReason : undefined,
   };
 }
 
@@ -121,6 +134,9 @@ function migrateGameState(rawState: GameState): GameState {
   const userClub = migratedClubs[rawState.userClubId];
   const userLeague = userClub ? rawState.leagues[userClub.leagueId] : undefined;
   const userTier = userLeague?.tier ?? 8;
+  if (userClub) {
+    ensureClubFinances(userClub, userTier);
+  }
 
   let migratedYouthAcademy: YouthAcademyState;
   if (isValidYouthAcademy(rawState.youthAcademy)) {

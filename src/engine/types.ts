@@ -45,6 +45,11 @@ export interface Player {
   injuredWeeks?: number;
   injuryName?: string;
   trainingProgress?: number;
+  stamina?: number; // 0-100 (Frische / Ausdauer)
+  morale?: number; // 0-100 (individuelle Zufriedenheit / Moral)
+  unhappyWeeks?: number;
+  wantsToLeave?: boolean;
+  leaveReason?: string;
 }
 
 export interface Facilities {
@@ -57,6 +62,52 @@ export interface Facilities {
 }
 
 export type FacilityKey = keyof Facilities;
+
+export type MemberFeeTier = 'low' | 'standard' | 'ambitious';
+
+export type SponsorSlotId = 'main' | 'local' | 'regional';
+
+export type SponsorProfile = 'safe' | 'performance' | 'longterm';
+
+export type MemberCampaignType = 'family_day' | 'local_ads' | 'school_youth';
+
+export interface SponsorDeal {
+  id: string;
+  slot: SponsorSlotId;
+  name: string;
+  profile: SponsorProfile;
+  monthlyIncome: number;
+  seasonBonus: number;
+  bonusTargetRank: number; // e.g. top 3 or top 5
+  bonusLabel: string;
+  seasonsRemaining: number;
+}
+
+export interface MonthlyFinanceBreakdown {
+  week: number;
+  memberIncome: number;
+  sponsorIncome: number;
+  facilityMaintenance: number;
+  utilities: number;
+  youthCosts: number;
+  associationFees: number;
+  totalIncome: number;
+  totalExpenses: number;
+  netMonthly: number;
+  memberDelta: number;
+  memberCount: number;
+}
+
+export interface ClubFinances {
+  members: number;
+  feeTier: MemberFeeTier;
+  sponsors: Partial<Record<SponsorSlotId, SponsorDeal>>;
+  sponsorOffers: SponsorDeal[];
+  lastCampaignWeek?: number;
+  schoolYouthBonus?: boolean;
+  lastMonthlyBreakdown?: MonthlyFinanceBreakdown;
+  seasonMonthlyNet: number;
+}
 
 export interface Club {
   id: string;
@@ -71,11 +122,12 @@ export interface Club {
   isUserClub?: boolean;
   teamMood: number; // 0-100
   facilities: Facilities;
-  cash: number; // Vereinskasse in EUR
+  cash: number; // Vereinskasse in EUR (kann im Dispo negativ sein)
   wageBudget: number; // 0 in Amateurligen (Tier 5-8)
   transferBudget: number; // 0 in Amateurligen (Tier 5-8)
   reputation: number; // 1-100
   players: Player[];
+  finances?: ClubFinances;
 }
 
 export interface MatchFixture {
@@ -153,6 +205,8 @@ export interface YouthPlayer {
   appearances: number;
   scoutedAtMatchday: number;
   origin: YouthPlayerOrigin;
+  impatience?: number; // 0-100 (Ungeduld bei fehlender Beförderung)
+  wantsPromotion?: boolean;
 }
 
 export interface YouthLeagueTeamRow {
@@ -322,11 +376,24 @@ export interface FriendlyFixture {
   attendance?: number;
 }
 
+export interface PlayerDeparture {
+  playerId: string;
+  playerName: string;
+  position: Position;
+  rating: number;
+  isYouth: boolean;
+  ageGroup?: YouthAgeGroup;
+  destinationClubName: string;
+  reason: string;
+}
+
 export interface WeeklyTrainingReport {
   week: number;
   focus: TrainingFocus;
   moodDelta: number;
   formAvgDelta: number;
+  avgStamina?: number;
+  staminaAvgDelta?: number;
   developedPlayers: {
     playerId: string;
     playerName: string;
@@ -343,6 +410,17 @@ export interface WeeklyTrainingReport {
   recoveredPlayers: string[];
 }
 
+export interface ClubAlert {
+  id: string;
+  type: 'player_unhappy' | 'youth_impatient' | 'finance_negative';
+  severity: 'warning' | 'danger';
+  title: string;
+  message: string;
+  actionLabel: string;
+  targetTab: 'squad' | 'youth' | 'club';
+  targetClubSubTab?: 'finances';
+}
+
 export interface WeeklySummary {
   week: number;
   weekLabel: string;
@@ -351,6 +429,9 @@ export interface WeeklySummary {
   matchReports: UserMatchReport[];
   moodEvents: MoodEvent[];
   transferArrivals: string[];
+  departures?: PlayerDeparture[];
+  monthlyFinance?: MonthlyFinanceBreakdown;
+  alerts?: ClubAlert[];
   newTrialists: string[];
   notes: string[];
 }

@@ -302,6 +302,13 @@ export function upgradeFacility(
     };
   }
 
+  if (userClub.cash < 0) {
+    return {
+      state,
+      error: `Konto im Dispo (${formatEur(userClub.cash)}): Ausbauten sind gesperrt, bis die Vereinskasse wieder im Plus ist.`,
+    };
+  }
+
   const cost = getFacilityUpgradeCost(key, currentLevel);
   if (userClub.cash < cost) {
     return {
@@ -366,6 +373,14 @@ export function organizeTeamEvent(
       state,
       message: '',
       error: `Das letzte Team-Event ist noch zu frisch (noch ${remainingCooldown} ${unitLabel} Pause).`,
+    };
+  }
+
+  if (userClub.cash < 0) {
+    return {
+      state,
+      message: '',
+      error: `Konto im Dispo (${formatEur(userClub.cash)}): Team-Events sind gesperrt, bis die Kasse wieder im Plus ist.`,
     };
   }
 

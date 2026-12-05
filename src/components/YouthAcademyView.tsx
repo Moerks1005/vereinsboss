@@ -655,6 +655,19 @@ export function YouthAcademyView({
                                   : 'Zu stark für Jugend'}
                               </span>
                             )}
+                            {player.wantsPromotion && (
+                              <span
+                                className="pill pill--crimson"
+                                style={{
+                                  fontSize: 11,
+                                  padding: '1px 7px',
+                                  lineHeight: 1.35,
+                                }}
+                                title="Fühlt sich bereit für die 1. Mannschaft und wird ungeduldig – droht zur Konkurrenz zu wechseln!"
+                              >
+                                Wechselgefahr!
+                              </span>
+                            )}
                           </div>
                           {debut.eligible ? (
                             <div className="ya-debut-reason" style={{ marginTop: 2 }}>
@@ -766,6 +779,19 @@ export function YouthAcademyView({
                                 {debut.eligible
                                   ? 'Unterfordert · Hochziehen!'
                                   : 'Zu stark für Jugend'}
+                              </span>
+                            )}
+                            {player.wantsPromotion && (
+                              <span
+                                className="pill pill--crimson"
+                                style={{
+                                  fontSize: 11,
+                                  padding: '1px 7px',
+                                  lineHeight: 1.35,
+                                }}
+                                title="Fühlt sich bereit für die 1. Mannschaft und wird ungeduldig – droht zur Konkurrenz zu wechseln!"
+                              >
+                                Wechselgefahr!
                               </span>
                             )}
                           </div>

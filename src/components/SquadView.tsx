@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
-import { HeartPulse, UserMinus } from 'lucide-react';
+import { AlertTriangle, HeartPulse, UserMinus } from 'lucide-react';
 import type { GameState, Player, Position } from '../engine/types';
 import { getClubAverageRating } from '../engine/generator';
 import { PERSONALITY_META } from '../engine/amateurSystem';
+import { getPlayerMorale, getPlayerStamina } from '../engine/simulation';
 import { getPositionClass, getRoleClass } from './formatters';
 import '../styles/squad-modal.css';
 
@@ -22,6 +23,31 @@ function getRatingChipClass(rating: number, avgRating: number): string {
   if (rating >= avgRating + 3) return 'rating-chip rating-chip--high';
   if (rating >= avgRating - 2) return 'rating-chip rating-chip--mid';
   return 'rating-chip';
+}
+
+function getStaminaColor(stamina: number): string {
+  if (stamina >= 75) return 'var(--brand-accent)';
+  if (stamina >= 55) return 'var(--accent-gold)';
+  return 'var(--accent-crimson)';
+}
+
+function renderLeaveWarningBadge(player: Player) {
+  if (!player.wantsToLeave) return null;
+  return (
+    <span
+      className="pill pill--gold"
+      title={player.leaveReason ?? 'Spieler erwägt einen Vereinswechsel'}
+      style={{
+        fontSize: 11,
+        padding: '1px 7px',
+        gap: 4,
+        lineHeight: 1.35,
+      }}
+    >
+      <AlertTriangle size={11} aria-hidden="true" />
+      <span>Wechselwunsch</span>
+    </span>
+  );
 }
 
 function renderCardChips(player: Player) {
@@ -256,6 +282,8 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
               {sortedPlayers.map((player) => {
                 const personalityMeta = PERSONALITY_META[player.personality];
                 const isInjured = (player.injuredWeeks ?? 0) > 0;
+                const stamina = getPlayerStamina(player);
+                const morale = getPlayerMorale(player);
                 return (
                   <tr
                     key={player.id}
@@ -272,6 +300,7 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span style={{ fontWeight: 600 }}>{player.name}</span>
                         {renderInjuryBadge(player)}
+                        {renderLeaveWarningBadge(player)}
                         <span
                           className={`personality-badge personality-badge--${personalityMeta.moodTone}`}
                           title={personalityMeta.shortDesc}
@@ -290,8 +319,12 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
                           marginTop: 2,
                         }}
                       >
-                        <span>
-                          Form {player.form} · Treue {player.loyalty}
+                        <span className="tnum">
+                          Frische{' '}
+                          <strong style={{ color: getStaminaColor(stamina) }}>
+                            {stamina}%
+                          </strong>{' '}
+                          · Form {player.form} · Moral {morale} · Treue {player.loyalty}
                         </span>
                         {(player.yellowCards > 0 || player.redCards > 0) && (
                           <span className="squad-table-cards">{renderCardChips(player)}</span>
@@ -351,6 +384,8 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
           {sortedPlayers.map((player) => {
             const personalityMeta = PERSONALITY_META[player.personality];
             const isInjured = (player.injuredWeeks ?? 0) > 0;
+            const stamina = getPlayerStamina(player);
+            const morale = getPlayerMorale(player);
             return (
               <article
                 key={player.id}
@@ -372,6 +407,7 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
                       <div className="squad-player-card__name-line">
                         <span className="squad-player-card__name">{player.name}</span>
                         {renderInjuryBadge(player)}
+                        {renderLeaveWarningBadge(player)}
                         <span
                           className={`personality-badge personality-badge--${personalityMeta.moodTone}`}
                           title={personalityMeta.shortDesc}
@@ -413,11 +449,17 @@ export function SquadView({ state, onReleasePlayer }: SquadViewProps) {
                 {/* Row 3: Stat Chips + Release Action */}
                 <div className="squad-player-card__bottom">
                   <div className="squad-player-card__stats">
+                    <span className="squad-stat-chip tnum">
+                      Frische{' '}
+                      <strong style={{ color: getStaminaColor(stamina) }}>
+                        {stamina}%
+                      </strong>
+                    </span>
                     <span className="squad-stat-chip">
                       Form <strong>{player.form}</strong>
                     </span>
                     <span className="squad-stat-chip">
-                      Treue <strong>{player.loyalty}</strong>
+                      Moral <strong>{morale}</strong>
                     </span>
                     <span className="squad-stat-chip">
                       <strong>{player.appearances}</strong> Sp.

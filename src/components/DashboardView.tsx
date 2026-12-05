@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   ArrowRight,
   Award,
+  BatteryCharging,
   Calendar,
   Dumbbell,
   FastForward,
@@ -11,6 +12,7 @@ import {
   Newspaper,
   Play,
   PlusCircle,
+  SkipForward,
   Trophy,
   UserCheck,
   UserPlus,
@@ -24,12 +26,19 @@ import type {
   TrainingFocus,
 } from '../engine/types';
 import {
+  TOTAL_SEASON_WEEKS,
   getTransferWindowStatus,
   getWeekInfo,
   isBreakWeek,
 } from '../engine/calendar';
 import { getClubAverageRating, getFacilityScore } from '../engine/generator';
-import { getAvailableFriendlyOpponents } from '../engine/simulation';
+import {
+  TRAINING_FOCUS_CONFIG,
+  getAvailableFriendlyOpponents,
+  getClubAverageStamina,
+  getUpcomingWeekEvents,
+} from '../engine/simulation';
+import type { AutoReportMode } from '../App';
 import { ClubCrestFromClub } from './ClubCrest';
 import { ClubSquadModal } from './ClubSquadModal';
 import { MultiWeekPreviewModal } from './MultiWeekPreviewModal';
@@ -38,6 +47,8 @@ import { formatEuro, getMoodLabel } from './formatters';
 
 export interface DashboardViewProps {
   state: GameState;
+  autoReportMode: AutoReportMode;
+  onCycleAutoReportMode: () => void;
   onAdvanceWeek: () => void;
   onAdvanceMultipleWeeks: (count: number) => void;
   onChangeTrainingFocus: (focus: TrainingFocus) => void;
@@ -52,16 +63,40 @@ export interface DashboardViewProps {
 
 type DashSubTab = 'week' | 'table' | 'news';
 
+const TRAINING_FOCUS_ORDER: TrainingFocus[] = [
+  'balanced',
+  'technique',
+  'fitness',
+  'teamspirit',
+];
+
 const TRAINING_OPTIONS: {
   id: TrainingFocus;
   label: string;
   hint: string;
-}[] = [
-  { id: 'balanced', label: 'Ausgewogen', hint: 'Gleichmäßige Entwicklung & Belastung' },
-  { id: 'technique', label: 'Technik', hint: 'Schnellere Spielerentwicklung (+Talent)' },
-  { id: 'fitness', label: 'Kondition', hint: 'Bessere Form & Ausdauer (etwas mehr Risiko)' },
-  { id: 'teamspirit', label: 'Teamgeist', hint: 'Stärkt Kabinenstimmung & Zusammenhalt' },
-];
+}[] = TRAINING_FOCUS_ORDER.map((id) => ({
+  id,
+  label: TRAINING_FOCUS_CONFIG[id].label,
+  hint: TRAINING_FOCUS_CONFIG[id].shortEffect,
+}));
+
+const AUTO_REPORT_LABEL: Record<AutoReportMode, { short: string; full: string; title: string }> = {
+  smart: {
+    short: 'Highlights',
+    full: 'Auto-Bericht: Highlights',
+    title: 'Wochenbericht öffnet nur bei Spielen, Abgängen, Verletzungen oder Events (klicken zum Umstellen)',
+  },
+  always: {
+    short: 'Immer',
+    full: 'Auto-Bericht: Immer',
+    title: 'Wochenbericht öffnet nach jeder Woche automatisch (klicken zum Umstellen)',
+  },
+  off: {
+    short: 'Aus',
+    full: 'Auto-Bericht: Aus',
+    title: 'Wochenbericht öffnet nicht automatisch – jederzeit manuell über „Bericht“ abrufbar',
+  },
+};
 
 const NEWS_CATEGORY_META: Record<
   NewsItem['category'] | 'youth',
@@ -118,6 +153,8 @@ interface MiniStandingEntry {
 
 export function DashboardView({
   state,
+  autoReportMode,
+  onCycleAutoReportMode,
   onAdvanceWeek,
   onAdvanceMultipleWeeks,
   onChangeTrainingFocus,
@@ -152,11 +189,23 @@ export function DashboardView({
   const moodInfo = getMoodLabel(userClub.teamMood);
   const facilityScore = getFacilityScore(userClub.facilities);
   const clubRating = getClubAverageRating(userClub);
+  const avgStamina = getClubAverageStamina(userClub);
 
   const injuredPlayers = useMemo(
     () => userClub.players.filter((p) => (p.injuredWeeks ?? 0) > 0),
     [userClub.players],
   );
+
+  const weeksUntilNextMatch = useMemo(() => {
+    const remaining = Math.max(1, TOTAL_SEASON_WEEKS - state.currentWeek + 1);
+    const upcoming = getUpcomingWeekEvents(state, remaining);
+    const nextMatch = upcoming.find(
+      (ev) => ev.type === 'league' || ev.type === 'cup',
+    );
+    if (!nextMatch) return null;
+    const diff = nextMatch.week - state.currentWeek;
+    return diff >= 1 ? diff : null;
+  }, [state]);
 
   // Determine what is scheduled in the current week
   const userClubId = userClub.id;
@@ -442,9 +491,21 @@ export function DashboardView({
 
           <div className="hero-stat hero-stat--compact">
             <div className="hero-stat__label">Kasse</div>
-            <div className="hero-stat__value tnum">{formatEuro(userClub.cash)}</div>
-            <div className="hero-stat__sub">
-              {userLeague.isAmateur ? 'Amateurkasse' : 'Laufender Etat'}
+            <div
+              className="hero-stat__value tnum"
+              style={userClub.cash < 0 ? { color: '#fca5a5' } : undefined}
+            >
+              {formatEuro(userClub.cash)}
+            </div>
+            <div
+              className="hero-stat__sub"
+              style={userClub.cash < 0 ? { color: '#fecaca', fontWeight: 600 } : undefined}
+            >
+              {userClub.cash < 0
+                ? 'Im Dispo!'
+                : userLeague.isAmateur
+                  ? 'Amateurkasse'
+                  : 'Laufender Etat'}
             </div>
           </div>
 
@@ -502,20 +563,36 @@ export function DashboardView({
               </button>
             </div>
 
-            {state.lastWeekSummaries.length > 0 && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
               <button
                 type="button"
                 className="btn btn--ghost btn--sm dash-report-btn"
-                onClick={onOpenWeeklyReport}
-                title="Letzten Wochenbericht öffnen"
+                onClick={onCycleAutoReportMode}
+                title={AUTO_REPORT_LABEL[autoReportMode].title}
               >
-                <FileText size={13} />
-                <span>
-                  <span className="dash-btn-label-full">Letzter Bericht</span>
-                  <span className="dash-btn-label-short">Bericht</span>
+                <span className="dash-btn-label-full">
+                  {AUTO_REPORT_LABEL[autoReportMode].full}
+                </span>
+                <span className="dash-btn-label-short">
+                  {AUTO_REPORT_LABEL[autoReportMode].short}
                 </span>
               </button>
-            )}
+
+              {state.lastWeekSummaries.length > 0 && (
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm dash-report-btn"
+                  onClick={onOpenWeeklyReport}
+                  title="Letzten Wochenbericht öffnen"
+                >
+                  <FileText size={13} />
+                  <span>
+                    <span className="dash-btn-label-full">Letzter Bericht</span>
+                    <span className="dash-btn-label-short">Bericht</span>
+                  </span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* TAB 1: DIESE WOCHE */}
@@ -634,12 +711,26 @@ export function DashboardView({
                   </div>
                 )}
 
-                {/* Compact Training Focus Selector */}
+                {/* Compact Training Focus Selector with live Team Freshness */}
                 <div className="training-bar">
                   <div className="training-bar__head">
                     <span className="training-bar__label">
                       <Dumbbell size={13} />
                       Trainingsfokus
+                      <span
+                        className={`pill tnum ${
+                          avgStamina >= 75
+                            ? 'pill--green'
+                            : avgStamina >= 55
+                              ? 'pill--gold'
+                              : 'pill--crimson'
+                        }`}
+                        style={{ fontSize: 10.5, padding: '1px 6px', marginLeft: 4 }}
+                        title="Durchschnittliche Kader-Frische (Ausdauer). Unter 55% sinkt die Spielstärke und das Verletzungsrisiko steigt."
+                      >
+                        <BatteryCharging size={11} />
+                        Frische {avgStamina}%
+                      </span>
                     </span>
                     <span className="training-bar__hint">{activeFocusMeta.hint}</span>
                   </div>
@@ -673,8 +764,28 @@ export function DashboardView({
                     onClick={onAdvanceWeek}
                   >
                     <Play size={16} />
-                    <span>Woche simulieren</span>
+                    <span>
+                      {activeMatch ? 'Spielwoche simulieren' : 'Woche simulieren'}
+                    </span>
                   </button>
+
+                  {!activeMatch && weeksUntilNextMatch !== null && (
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--lg dash-multi-btn"
+                      onClick={() => onAdvanceMultipleWeeks(weeksUntilNextMatch)}
+                      title={`Direkt ${weeksUntilNextMatch} ${weeksUntilNextMatch === 1 ? 'Woche' : 'Wochen'} bis zum nächsten Pflichtspiel vorspulen`}
+                    >
+                      <SkipForward size={16} />
+                      <span className="dash-btn-label-full">
+                        Zum Spiel ({weeksUntilNextMatch} Wo.)
+                      </span>
+                      <span className="dash-btn-label-short">
+                        Spiel ({weeksUntilNextMatch}W)
+                      </span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     className="btn btn--secondary btn--lg dash-multi-btn"
@@ -682,7 +793,7 @@ export function DashboardView({
                   >
                     <FastForward size={16} />
                     <span className="dash-btn-label-full">Mehrere Wochen...</span>
-                    <span className="dash-btn-label-short">Mehrere...</span>
+                    <span className="dash-btn-label-short">Mehr...</span>
                   </button>
                 </div>
               </section>

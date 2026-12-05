@@ -1,36 +1,62 @@
 import { useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Building2,
   Coins,
   Download,
+  Handshake,
   HeartHandshake,
   History,
   Info,
   MapPin,
+  Megaphone,
   RotateCcw,
   Upload,
+  Users,
   Wrench,
 } from 'lucide-react';
-import type { DataPackExport, FacilityKey, GameState } from '../engine/types';
+import type {
+  DataPackExport,
+  FacilityKey,
+  GameState,
+  MemberCampaignType,
+  MemberFeeTier,
+} from '../engine/types';
 import { getFacilityScore } from '../engine/generator';
 import {
   FACILITY_META,
   getFacilityUpgradeCost,
   getLeagueAverageFacilityScore,
 } from '../engine/amateurSystem';
+import {
+  MEMBER_CAMPAIGNS,
+  MEMBER_FEE_META,
+  SPONSOR_PROFILE_META,
+  SPONSOR_SLOT_META,
+  calculateMonthlyProjection,
+  ensureClubFinances,
+  getAvailableSponsorSlots,
+  getCampaignCooldownRemaining,
+  getCampaignCost,
+  getOverdraftLimit,
+} from '../engine/finances';
 import { exportDataPack } from '../engine/storage';
 import { formatEuro, getMoodLabel } from './formatters';
 
+export type ClubSubTab = 'facilities' | 'finances' | 'events' | 'career';
+
 interface ClubViewProps {
   state: GameState;
+  initialSubTab?: ClubSubTab;
   onUpgradeFacility: (key: FacilityKey) => void;
   onOrganizeEvent: (eventType: 'stammtisch' | 'trainingslager' | 'vereinsfest') => void;
+  onChangeMemberFeeTier: (feeTier: MemberFeeTier) => void;
+  onRunMemberCampaign: (campaign: MemberCampaignType) => void;
+  onAcceptSponsorOffer: (offerId: string) => void;
   onImportDataPack: (pack: DataPackExport) => void;
   onResetCareer: () => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }
-
-type ClubSubTab = 'facilities' | 'events' | 'career';
 
 const TEAM_EVENT_COOLDOWN_WEEKS = 4;
 
@@ -93,8 +119,12 @@ const FACILITY_SHORT_EFFECT: Record<FacilityKey, string> = {
 
 export function ClubView({
   state,
+  initialSubTab,
   onUpgradeFacility,
   onOrganizeEvent,
+  onChangeMemberFeeTier,
+  onRunMemberCampaign,
+  onAcceptSponsorOffer,
   onImportDataPack,
   onResetCareer,
   onNotify,
@@ -102,11 +132,24 @@ export function ClubView({
   const userClub = state.clubs[state.userClubId];
   const userLeague = state.leagues[userClub.leagueId];
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [activeTab, setActiveTab] = useState<ClubSubTab>('facilities');
+  const [activeTab, setActiveTab] = useState<ClubSubTab>(
+    initialSubTab ?? 'finances',
+  );
 
   const facilityScore = getFacilityScore(userClub.facilities);
   const leagueAvgFacility = getLeagueAverageFacilityScore(state, userLeague.id);
   const moodInfo = getMoodLabel(userClub.teamMood);
+
+  const finances = ensureClubFinances(userClub, userLeague.tier);
+  const monthlyProj = calculateMonthlyProjection(
+    userClub,
+    userLeague.tier,
+    state.currentWeek ?? 1,
+  );
+  const overdraftLimit = getOverdraftLimit(userLeague.tier);
+  const isOverdrawn = userClub.cash < 0;
+  const campaignCooldown = getCampaignCooldownRemaining(state, userClub);
+  const sponsorSlots = getAvailableSponsorSlots(userLeague.tier);
 
   const isWeekly = typeof state.currentWeek === 'number' && state.currentWeek > 0;
   const currentTick = isWeekly ? state.currentWeek : state.matchday;
@@ -186,9 +229,13 @@ export function ClubView({
           }}
         >
           <span
-            className="pill pill--green tnum"
+            className={`pill tnum ${isOverdrawn ? 'pill--crimson' : 'pill--green'}`}
             style={{ fontSize: 11.5, padding: '2px 8px' }}
-            title="Vereinskasse"
+            title={
+              isOverdrawn
+                ? `Vereinskasse im Dispo (Limit ${formatEuro(overdraftLimit)})`
+                : 'Vereinskasse'
+            }
           >
             <Coins size={12} aria-hidden="true" />
             {formatEuro(userClub.cash)}
@@ -206,17 +253,36 @@ export function ClubView({
         </div>
       </div>
 
-      {/* Compact 3 Sub-Tabs */}
+      {/* Compact 4 Sub-Tabs */}
       <nav
         className="segmented"
         role="tablist"
         aria-label="Vereinsbereiche"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
           width: '100%',
         }}
       >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'finances'}
+          className={`segmented__btn ${activeTab === 'finances' ? 'is-active' : ''}`}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 4,
+            padding: '6px 4px',
+            fontSize: 12,
+          }}
+          onClick={() => setActiveTab('finances')}
+        >
+          <Coins size={13} aria-hidden="true" />
+          <span>Finanzen</span>
+        </button>
+
         <button
           type="button"
           role="tab"
@@ -226,9 +292,9 @@ export function ClubView({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 5,
-            padding: '6px 6px',
-            fontSize: 12.5,
+            gap: 4,
+            padding: '6px 4px',
+            fontSize: 12,
           }}
           onClick={() => setActiveTab('facilities')}
         >
@@ -245,9 +311,9 @@ export function ClubView({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 5,
-            padding: '6px 6px',
-            fontSize: 12.5,
+            gap: 4,
+            padding: '6px 4px',
+            fontSize: 12,
           }}
           onClick={() => setActiveTab('events')}
         >
@@ -261,7 +327,7 @@ export function ClubView({
                   ? 'pill--gold'
                   : 'pill--crimson'
             }`}
-            style={{ fontSize: 10, padding: '0px 5px', lineHeight: 1.4 }}
+            style={{ fontSize: 10, padding: '0px 4px', lineHeight: 1.4 }}
           >
             {userClub.teamMood}
           </span>
@@ -276,9 +342,9 @@ export function ClubView({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 5,
-            padding: '6px 6px',
-            fontSize: 12.5,
+            gap: 4,
+            padding: '6px 4px',
+            fontSize: 12,
           }}
           onClick={() => setActiveTab('career')}
         >
@@ -286,6 +352,419 @@ export function ClubView({
           <span>Daten</span>
         </button>
       </nav>
+
+      {/* TAB 0: FINANZEN (Monatsbilanz, Mitglieder & Kampagnen, Sponsoren) */}
+      {activeTab === 'finances' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {isOverdrawn && (
+            <div
+              className="card"
+              style={{
+                padding: '10px 12px',
+                borderColor: 'var(--accent-crimson)',
+                background: 'var(--accent-crimson-soft)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+              }}
+            >
+              <AlertTriangle size={18} style={{ color: 'var(--accent-crimson)', flexShrink: 0 }} />
+              <div style={{ fontSize: 12.5, lineHeight: 1.4 }}>
+                <strong style={{ color: 'var(--accent-crimson)' }}>
+                  Konto im Dispo ({formatEuro(userClub.cash)} / Limit {formatEuro(overdraftLimit)})
+                </strong>
+                <div style={{ color: 'var(--text-secondary)' }}>
+                  Ausbauten, Events und Kampagnen sind gesperrt, bis die Vereinskasse wieder im Plus ist.
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 1. Monatsbilanz */}
+          <section className="card" style={{ padding: '12px' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                marginBottom: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <h2 className="card__title" style={{ fontSize: 15, margin: 0 }}>
+                  <Coins size={15} />
+                  Monatsbilanz (alle 4 Wochen)
+                </h2>
+                <p className="card__subtitle" style={{ margin: '2px 0 0', fontSize: 11.5 }}>
+                  Heimspiele, Ausschank &amp; Pokalprämien kommen zusätzlich am Spieltag dazu.
+                </p>
+              </div>
+              <span
+                className={`pill tnum ${
+                  monthlyProj.netMonthly >= 0 ? 'pill--green' : 'pill--crimson'
+                }`}
+                style={{ fontSize: 12, padding: '3px 9px' }}
+              >
+                Monatssaldo:{' '}
+                {monthlyProj.netMonthly >= 0 ? '+' : ''}
+                {formatEuro(monthlyProj.netMonthly)}
+              </span>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                gap: 10,
+              }}
+            >
+              <div
+                style={{
+                  padding: '9px 11px',
+                  borderRadius: 8,
+                  background: 'var(--bg-subtle, rgba(16, 185, 129, 0.06))',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: 12.5,
+                }}
+              >
+                <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--brand-accent)' }}>
+                  Laufende Einnahmen (+{formatEuro(monthlyProj.totalIncome)})
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 3 }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>
+                    Mitglieder ({finances.members.toLocaleString('de-DE')})
+                  </span>
+                  <strong className="tnum">+{formatEuro(monthlyProj.memberIncome)}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Sponsoren (fix)</span>
+                  <strong className="tnum">+{formatEuro(monthlyProj.sponsorIncome)}</strong>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  padding: '9px 11px',
+                  borderRadius: 8,
+                  background: 'var(--bg-subtle, rgba(220, 38, 38, 0.04))',
+                  border: '1px solid var(--border-subtle)',
+                  fontSize: 12.5,
+                }}
+              >
+                <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--accent-crimson)' }}>
+                  Laufende Kosten (−{formatEuro(monthlyProj.totalExpenses)})
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Anlagen-Unterhalt</span>
+                  <strong className="tnum">−{formatEuro(monthlyProj.facilityMaintenance)}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Versorgung &amp; Energie</span>
+                  <strong className="tnum">−{formatEuro(monthlyProj.utilities)}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Jugendarbeit (U15–U19)</span>
+                  <strong className="tnum">−{formatEuro(monthlyProj.youthCosts)}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                  <span style={{ color: 'var(--text-secondary)' }}>Verband &amp; Spielbetrieb</span>
+                  <strong className="tnum">−{formatEuro(monthlyProj.associationFees)}</strong>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          {/* 2. Vereinsmitglieder & Kampagnen */}
+          <section className="card" style={{ padding: '12px' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                marginBottom: 8,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div>
+                <h2 className="card__title" style={{ fontSize: 15, margin: 0 }}>
+                  <Users size={15} />
+                  Vereinsmitglieder ({finances.members.toLocaleString('de-DE')})
+                </h2>
+                <p className="card__subtitle" style={{ margin: '2px 0 0', fontSize: 11.5 }}>
+                  {MEMBER_FEE_META[finances.feeTier].hint}
+                  {finances.lastMonthlyBreakdown && (
+                    <>
+                      {' · '}Letzter Monat:{' '}
+                      {finances.lastMonthlyBreakdown.memberDelta >= 0 ? '+' : ''}
+                      {finances.lastMonthlyBreakdown.memberDelta}
+                    </>
+                  )}
+                </p>
+              </div>
+              {campaignCooldown > 0 && (
+                <span className="pill pill--neutral tnum" style={{ fontSize: 11 }}>
+                  Kampagnen-Pause: {campaignCooldown} Wo.
+                </span>
+              )}
+            </div>
+
+            {/* 3-Tier Member Fee Selector */}
+            <div
+              className="segmented"
+              role="radiogroup"
+              aria-label="Mitgliedsbeitrag wählen"
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                width: '100%',
+                marginBottom: 10,
+              }}
+            >
+              {(['low', 'standard', 'ambitious'] as MemberFeeTier[]).map((tierKey) => {
+                const meta = MEMBER_FEE_META[tierKey];
+                return (
+                  <button
+                    key={tierKey}
+                    type="button"
+                    role="radio"
+                    aria-checked={finances.feeTier === tierKey}
+                    className={`segmented__btn ${finances.feeTier === tierKey ? 'is-active' : ''}`}
+                    style={{ fontSize: 11.5, padding: '5px 4px' }}
+                    onClick={() => onChangeMemberFeeTier(tierKey)}
+                  >
+                    {meta.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 3 Member Campaigns */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+                gap: 8,
+              }}
+            >
+              {(['family_day', 'local_ads', 'school_youth'] as MemberCampaignType[]).map(
+                (campId) => {
+                  const cfg = MEMBER_CAMPAIGNS[campId];
+                  const cost = getCampaignCost(campId, userLeague.tier);
+                  const disabled =
+                    isOverdrawn || campaignCooldown > 0 || userClub.cash < cost;
+                  return (
+                    <div
+                      key={campId}
+                      style={{
+                        padding: '9px 10px',
+                        borderRadius: 8,
+                        border: '1px solid var(--border-subtle)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                      }}
+                    >
+                      <div>
+                        <div style={{ fontWeight: 700, fontSize: 12.5 }}>{cfg.title}</div>
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            color: 'var(--brand-accent)',
+                            fontWeight: 600,
+                            marginTop: 2,
+                          }}
+                        >
+                          {cfg.effectText}
+                        </div>
+                        <div
+                          style={{
+                            fontSize: 11,
+                            color: 'var(--text-muted)',
+                            marginTop: 3,
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          {cfg.description}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn--secondary btn--sm"
+                        disabled={disabled}
+                        onClick={() => onRunMemberCampaign(campId)}
+                        style={{ width: '100%', justifyContent: 'center' }}
+                      >
+                        <Megaphone size={13} />
+                        <span className="tnum">Starten ({formatEuro(cost)})</span>
+                      </button>
+                    </div>
+                  );
+                },
+              )}
+            </div>
+          </section>
+
+          {/* 3. Lokale & Regionale Sponsoren */}
+          <section className="card" style={{ padding: '12px' }}>
+            <div style={{ marginBottom: 8 }}>
+              <h2 className="card__title" style={{ fontSize: 15, margin: 0 }}>
+                <Handshake size={15} />
+                Lokale &amp; regionale Sponsoren
+              </h2>
+              <p className="card__subtitle" style={{ margin: '2px 0 0', fontSize: 11.5 }}>
+                Sponsoren zahlen monatlich fix plus Saison-Prämie bei guter Platzierung.
+              </p>
+            </div>
+
+            {/* Active Sponsor Slots */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+                gap: 8,
+                marginBottom: finances.sponsorOffers.length > 0 ? 12 : 0,
+              }}
+            >
+              {sponsorSlots.map((slot) => {
+                const deal = finances.sponsors[slot];
+                const slotMeta = SPONSOR_SLOT_META[slot];
+                return (
+                  <div
+                    key={slot}
+                    style={{
+                      padding: '9px 10px',
+                      borderRadius: 8,
+                      border: '1px solid var(--border-subtle)',
+                      background: deal ? 'var(--bg-subtle)' : 'transparent',
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 6,
+                        marginBottom: 4,
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: 'var(--text-muted)',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.03em',
+                        }}
+                      >
+                        {slotMeta.shortLabel}
+                      </span>
+                      {deal ? (
+                        <span className="pill pill--green tnum" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                          {deal.seasonsRemaining} {deal.seasonsRemaining === 1 ? 'Saison' : 'Saisons'}
+                        </span>
+                      ) : (
+                        <span className="pill pill--gold" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                          Frei
+                        </span>
+                      )}
+                    </div>
+                    {deal ? (
+                      <>
+                        <div style={{ fontWeight: 700, fontSize: 13 }}>{deal.name}</div>
+                        <div className="tnum" style={{ fontSize: 12, color: 'var(--brand-accent)', fontWeight: 600, marginTop: 2 }}>
+                          +{formatEuro(deal.monthlyIncome)} / Monat
+                        </div>
+                        {deal.seasonBonus > 0 && (
+                          <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+                            {deal.bonusLabel}: +{formatEuro(deal.seasonBonus)} (Platz 1–{deal.bonusTargetRank})
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>
+                        Kein Partner aktiv – wähle unten ein Angebot aus.
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Available Sponsor Offers */}
+            {finances.sponsorOffers.length > 0 && (
+              <div>
+                <div
+                  style={{
+                    fontSize: 12,
+                    fontWeight: 700,
+                    marginBottom: 6,
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  Verfügbare Sponsoren-Angebote ({finances.sponsorOffers.length})
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  {finances.sponsorOffers.map((offer) => {
+                    const profMeta = SPONSOR_PROFILE_META[offer.profile];
+                    const slotMeta = SPONSOR_SLOT_META[offer.slot];
+                    const replacing = Boolean(finances.sponsors[offer.slot]);
+                    return (
+                      <div
+                        key={offer.id}
+                        style={{
+                          padding: '8px 10px',
+                          borderRadius: 8,
+                          border: '1px solid var(--border-subtle)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: 13 }}>{offer.name}</strong>
+                            <span className="pill pill--neutral" style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                              {slotMeta.shortLabel}
+                            </span>
+                            <span className={`pill ${profMeta.badgeClass}`} style={{ fontSize: 10.5, padding: '1px 6px' }}>
+                              {profMeta.label}
+                            </span>
+                          </div>
+                          <div className="tnum" style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                            <strong>+{formatEuro(offer.monthlyIncome)}/Mo.</strong>
+                            {offer.seasonBonus > 0 && (
+                              <>
+                                {' · '}
+                                {offer.bonusLabel}: +{formatEuro(offer.seasonBonus)} (Top {offer.bonusTargetRank})
+                              </>
+                            )}
+                            {' · '}
+                            Laufzeit: {offer.seasonsRemaining}{' '}
+                            {offer.seasonsRemaining === 1 ? 'Saison' : 'Saisons'}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn--primary btn--sm"
+                          onClick={() => onAcceptSponsorOffer(offer.id)}
+                        >
+                          {replacing ? 'Wechseln' : 'Unterschreiben'}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </section>
+        </div>
+      )}
 
       {/* TAB 1: SPORTANLAGE (Compact 2-Column Grid) */}
       {activeTab === 'facilities' && (

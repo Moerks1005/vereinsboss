@@ -11,9 +11,12 @@ import {
 } from 'lucide-react';
 import './App.css';
 import type {
+  ClubAlert,
   DataPackExport,
   FacilityKey,
   GameState,
+  MemberCampaignType,
+  MemberFeeTier,
   NewGameConfig,
   RecruitTalkResult,
   TrainingFocus,
@@ -38,6 +41,11 @@ import {
   upgradeFacility,
 } from './engine/amateurSystem';
 import {
+  acceptSponsorOffer,
+  runMemberCampaign,
+  setMemberFeeTier,
+} from './engine/finances';
+import {
   acceptTrialDayPlayer,
   declineTrialDayPlayer,
   dismissYouthProspect,
@@ -56,17 +64,32 @@ import { ClubCrestFromClub } from './components/ClubCrest';
 import { NewGameWizard } from './components/NewGameWizard';
 import { DashboardView } from './components/DashboardView';
 import { WeeklyReportModal } from './components/WeeklyReportModal';
+import { UrgentAlertModal } from './components/UrgentAlertModal';
 import { LeaguesView } from './components/LeaguesView';
 import { SquadView } from './components/SquadView';
 import { YouthAcademyView } from './components/YouthAcademyView';
 import { RecruitingView } from './components/RecruitingView';
-import { ClubView } from './components/ClubView';
+import { ClubView, type ClubSubTab } from './components/ClubView';
 import { APP_VERSION } from './version';
 
 type TabId = 'dashboard' | 'leagues' | 'squad' | 'youth' | 'recruiting' | 'club';
 type ThemeMode = 'light' | 'dark';
+export type AutoReportMode = 'smart' | 'always' | 'off';
 
 const THEME_STORAGE_KEY = 'vereinsboss_theme';
+const AUTO_REPORT_STORAGE_KEY = 'vereinsboss_auto_report';
+
+function getInitialAutoReportMode(): AutoReportMode {
+  try {
+    const stored = window.localStorage.getItem(AUTO_REPORT_STORAGE_KEY);
+    if (stored === 'smart' || stored === 'always' || stored === 'off') {
+      return stored;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'smart';
+}
 
 function getInitialTheme(): ThemeMode {
   try {
@@ -105,11 +128,17 @@ const NAV_ITEMS: { id: TabId; label: string; icon: typeof LayoutDashboard }[] = 
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeMode>(getInitialTheme);
+  const [autoReportMode, setAutoReportMode] = useState<AutoReportMode>(
+    getInitialAutoReportMode,
+  );
   const [initialSavedState] = useState<GameState | null>(() => loadGameState());
   const [gameState, setGameState] = useState<GameState | null>(initialSavedState);
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [recruitTargetClubId, setRecruitTargetClubId] = useState<string | null>(null);
   const [showWeeklyReport, setShowWeeklyReport] = useState(false);
+  const [urgentAlerts, setUrgentAlerts] = useState<ClubAlert[]>([]);
+  const [clubInitialSubTab, setClubInitialSubTab] = useState<ClubSubTab>('finances');
+  const [clubViewKey, setClubViewKey] = useState(0);
   const [toast, setToast] = useState<ToastState | null>(() =>
     initialSavedState
       ? {
@@ -133,6 +162,19 @@ export default function App() {
       metaTheme.setAttribute('content', theme === 'dark' ? '#0d1311' : '#0f3d2e');
     }
   }, [theme]);
+
+  const handleCycleAutoReportMode = useCallback(() => {
+    setAutoReportMode((prev) => {
+      const nextMode: AutoReportMode =
+        prev === 'smart' ? 'always' : prev === 'always' ? 'off' : 'smart';
+      try {
+        window.localStorage.setItem(AUTO_REPORT_STORAGE_KEY, nextMode);
+      } catch {
+        // ignore storage errors
+      }
+      return nextMode;
+    });
+  }, []);
 
   const handleToggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
@@ -182,28 +224,125 @@ export default function App() {
     [showToast],
   );
 
+  const shouldOpenReport = useCallback(
+    (next: GameState, isMultiWeek: boolean): boolean => {
+      const summaries = next.lastWeekSummaries ?? [];
+      if (summaries.length === 0) return false;
+      if (autoReportMode === 'off') return false;
+      if (autoReportMode === 'always' || isMultiWeek) return true;
+      return summaries.some(
+        (s) =>
+          s.matchReports.length > 0 ||
+          (s.departures?.length ?? 0) > 0 ||
+          s.training.developedPlayers.length > 0 ||
+          s.training.injuries.length > 0 ||
+          s.transferArrivals.length > 0 ||
+          s.moodEvents.length > 0 ||
+          s.notes.length > 0,
+      );
+    },
+    [autoReportMode],
+  );
+
+  const collectAlertsFromState = useCallback((next: GameState): ClubAlert[] => {
+    const all: ClubAlert[] = [];
+    for (const s of next.lastWeekSummaries ?? []) {
+      if (s.alerts && s.alerts.length > 0) {
+        all.push(...s.alerts);
+      }
+    }
+    return all;
+  }, []);
+
   const handleAdvanceWeek = useCallback(() => {
     if (!gameState) return;
     const next = advanceWeek(gameState);
     setGameState(next);
-    if (next.lastWeekSummaries.length > 0) {
-      setShowWeeklyReport(true);
+    const alerts = collectAlertsFromState(next);
+    if (alerts.length > 0) {
+      setUrgentAlerts(alerts);
     }
-  }, [gameState]);
+    if (shouldOpenReport(next, false)) {
+      setShowWeeklyReport(true);
+    } else {
+      setShowWeeklyReport(false);
+      const s = next.lastWeekSummaries[0];
+      if (s) {
+        const staminaStr =
+          typeof s.training.avgStamina === 'number'
+            ? ` · Frische ${s.training.avgStamina}%`
+            : '';
+        showToast(`${s.weekLabel} simuliert${staminaStr}`, false, 2400);
+      }
+    }
+  }, [gameState, collectAlertsFromState, shouldOpenReport, showToast]);
 
   const handleAdvanceMultipleWeeks = useCallback(
     (count: number) => {
       if (!gameState) return;
       const next = advanceMultipleWeeks(gameState, count);
       setGameState(next);
-      if (next.lastWeekSummaries.length > 0) {
+      const alerts = collectAlertsFromState(next);
+      if (alerts.length > 0) {
+        setUrgentAlerts(alerts);
+      }
+      if (shouldOpenReport(next, true)) {
         setShowWeeklyReport(true);
       } else {
-        showToast(`${count} Wochen simuliert.`);
+        setShowWeeklyReport(false);
+        showToast(`${next.lastWeekSummaries.length || count} Wochen simuliert.`, false, 2600);
       }
+    },
+    [gameState, collectAlertsFromState, shouldOpenReport, showToast],
+  );
+
+  const handleChangeMemberFeeTier = useCallback(
+    (feeTier: MemberFeeTier) => {
+      if (!gameState) return;
+      const next = setMemberFeeTier(gameState, feeTier);
+      setGameState(next);
+      showToast('Mitgliedsbeitrag aktualisiert.', false, 2200);
     },
     [gameState, showToast],
   );
+
+  const handleRunMemberCampaign = useCallback(
+    (campaign: MemberCampaignType) => {
+      if (!gameState) return;
+      const res = runMemberCampaign(gameState, campaign);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(res.message ?? 'Mitglieder-Kampagne erfolgreich!');
+    },
+    [gameState, showToast],
+  );
+
+  const handleAcceptSponsorOffer = useCallback(
+    (offerId: string) => {
+      if (!gameState) return;
+      const res = acceptSponsorOffer(gameState, offerId);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(res.message ?? 'Sponsorenvertrag unterschrieben!');
+    },
+    [gameState, showToast],
+  );
+
+  const handleNavigateAlert = useCallback((alert: ClubAlert) => {
+    setUrgentAlerts([]);
+    setShowWeeklyReport(false);
+    if (alert.targetClubSubTab) {
+      setClubInitialSubTab(alert.targetClubSubTab);
+      setClubViewKey((k) => k + 1);
+    }
+    setActiveTab(alert.targetTab);
+  }, []);
 
   const handleChangeTrainingFocus = useCallback(
     (focus: TrainingFocus) => {
@@ -582,6 +721,8 @@ export default function App() {
               {activeTab === 'dashboard' && (
                 <DashboardView
                   state={gameState}
+                  autoReportMode={autoReportMode}
+                  onCycleAutoReportMode={handleCycleAutoReportMode}
                   onAdvanceWeek={handleAdvanceWeek}
                   onAdvanceMultipleWeeks={handleAdvanceMultipleWeeks}
                   onChangeTrainingFocus={handleChangeTrainingFocus}
@@ -633,9 +774,14 @@ export default function App() {
 
               {activeTab === 'club' && (
                 <ClubView
+                  key={`club-${clubViewKey}`}
                   state={gameState}
+                  initialSubTab={clubInitialSubTab}
                   onUpgradeFacility={handleUpgradeFacility}
                   onOrganizeEvent={handleOrganizeEvent}
+                  onChangeMemberFeeTier={handleChangeMemberFeeTier}
+                  onRunMemberCampaign={handleRunMemberCampaign}
+                  onAcceptSponsorOffer={handleAcceptSponsorOffer}
                   onImportDataPack={handleImportDataPack}
                   onResetCareer={handleResetCareer}
                   onNotify={showToast}
@@ -671,7 +817,7 @@ export default function App() {
         })}
       </nav>
 
-      {/* Step-by-Step Weekly Report Modal */}
+      {/* Single-Page Weekly Report Modal */}
       {showWeeklyReport && (gameState.lastWeekSummaries?.length ?? 0) > 0 && (
         <WeeklyReportModal
           key={`${gameState.season}-${gameState.currentWeek}-${gameState.lastWeekSummaries.length}`}
@@ -679,6 +825,16 @@ export default function App() {
           summaries={gameState.lastWeekSummaries}
           isOpen={showWeeklyReport}
           onClose={() => setShowWeeklyReport(false)}
+          onAdvanceNextWeek={handleAdvanceWeek}
+        />
+      )}
+
+      {/* Urgent Pop-up Alerts (unhappy players, impatient youth, negative finances) */}
+      {urgentAlerts.length > 0 && (
+        <UrgentAlertModal
+          alerts={urgentAlerts}
+          onClose={() => setUrgentAlerts([])}
+          onNavigateAlert={handleNavigateAlert}
         />
       )}
 
