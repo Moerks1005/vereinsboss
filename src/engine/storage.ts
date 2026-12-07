@@ -19,6 +19,8 @@ import {
   YOUTH_AGE_GROUPS,
 } from './youthAcademy.ts';
 import { ensureClubFinances } from './finances.ts';
+import { ensureScoutingState } from './scouting.ts';
+import { ensureClubRecords } from './history.ts';
 
 const SAVE_STORAGE_KEY = 'vereinsboss_save_v1';
 
@@ -59,6 +61,24 @@ function migratePlayer(player: Player): Player {
       typeof player.unhappyWeeks === 'number' ? Math.max(0, player.unhappyWeeks) : 0,
     wantsToLeave: Boolean(player.wantsToLeave),
     leaveReason: player.wantsToLeave ? player.leaveReason : undefined,
+    monthlyWage:
+      typeof player.monthlyWage === 'number' && Number.isFinite(player.monthlyWage)
+        ? Math.max(0, Math.round(player.monthlyWage))
+        : 0,
+    contractSeasonsLeft:
+      typeof player.contractSeasonsLeft === 'number'
+        ? Math.max(0, Math.round(player.contractSeasonsLeft))
+        : undefined,
+    trueRating:
+      typeof player.trueRating === 'number' ? player.trueRating : undefined,
+    initialEstimatedRating:
+      typeof player.initialEstimatedRating === 'number'
+        ? player.initialEstimatedRating
+        : undefined,
+    evaluationWeeksLeft:
+      typeof player.evaluationWeeksLeft === 'number'
+        ? Math.max(0, Math.round(player.evaluationWeeksLeft))
+        : 0,
   };
 }
 
@@ -263,9 +283,9 @@ function migrateGameState(rawState: GameState): GameState {
     ? rawState.lastWeekSummaries
     : [];
 
-  return {
+  const migrated: GameState = {
     ...rawState,
-    version: Math.max(2, rawState.version ?? 1),
+    version: Math.max(3, rawState.version ?? 1),
     currentWeek,
     maxMatchdays,
     trainingFocus,
@@ -298,7 +318,17 @@ function migrateGameState(rawState: GameState): GameState {
       typeof rawState.seasonNetIncome === 'number'
         ? rawState.seasonNetIncome
         : 0,
+    activeCouncilRequest: rawState.activeCouncilRequest ?? null,
+    lastCouncilRequestWeek:
+      typeof rawState.lastCouncilRequestWeek === 'number'
+        ? rawState.lastCouncilRequestWeek
+        : undefined,
+    testModeEnabled: Boolean(rawState.testModeEnabled),
   };
+
+  ensureScoutingState(migrated);
+  ensureClubRecords(migrated);
+  return migrated;
 }
 
 function sanitizeText(value: unknown, fallback: string): string {

@@ -26,6 +26,9 @@ import {
 } from './calendar.ts';
 import { createInitialYouthAcademy } from './youthAcademy.ts';
 import { createInitialClubFinances } from './finances.ts';
+import { initializeSquadContractsForTier } from './contracts.ts';
+import { createInitialScoutingState } from './scouting.ts';
+import { createInitialClubRecords } from './history.ts';
 
 let uidCounter = 1;
 
@@ -222,7 +225,7 @@ export function getPresetClubsForLeague(
   }));
 }
 
-function generateFacilitiesForTier(tier: number): Facilities {
+export function generateFacilitiesForTier(tier: number): Facilities {
   const ranges: Record<number, [number, number]> = {
     1: [8, 10],
     2: [7, 9],
@@ -285,7 +288,7 @@ export function getTierBudgets(tier: number): {
   }
 }
 
-function getTierStadiumCapacity(tier: number): number {
+export function getTierStadiumCapacity(tier: number): number {
   switch (tier) {
     case 1:
       return randInt(28_000, 72_000);
@@ -306,7 +309,7 @@ function getTierStadiumCapacity(tier: number): number {
   }
 }
 
-function getTierReputation(tier: number): number {
+export function getTierReputation(tier: number): number {
   const ranges: Record<number, [number, number]> = {
     1: [80, 96],
     2: [65, 80],
@@ -321,7 +324,7 @@ function getTierReputation(tier: number): number {
   return randInt(lo, hi);
 }
 
-function generateSquad(tier: number, season: number): Player[] {
+export function generateSquad(tier: number, season: number): Player[] {
   const template: Position[] = [
     'TW', 'TW',
     'ABW', 'ABW', 'ABW', 'ABW', 'ABW', 'ABW',
@@ -329,6 +332,27 @@ function generateSquad(tier: number, season: number): Player[] {
     'STU', 'STU', 'STU', 'STU',
   ];
   return template.map((pos) => generateSinglePlayer(tier, season, pos, false));
+}
+
+/**
+ * Generates an adapted squad calibrated for a relegation battle in the given tier
+ * (used in Testmodus when freely choosing a starting league).
+ */
+export function generateRelegationBattleSquad(tier: number, season: number): Player[] {
+  const clampedTier = clamp(tier, 1, 8);
+  const [minR, maxR] = TIER_RATING_RANGES[clampedTier] ?? [16, 30];
+  const targetLow = Math.max(12, minR - 2);
+  const targetHigh = Math.max(targetLow + 4, Math.round(minR + (maxR - minR) * 0.42));
+
+  const squad = generateSquad(clampedTier, season);
+  for (const p of squad) {
+    const raw = Math.round((randInt(targetLow, targetHigh) + randInt(targetLow, targetHigh)) / 2);
+    p.rating = clamp(raw, 12, 92);
+    p.truePotential = Math.max(p.rating, Math.min(96, p.rating + randInt(2, p.age <= 22 ? 12 : 4)));
+    p.potentialMin = clamp(p.truePotential - randInt(1, 3), p.rating, p.truePotential);
+    p.potentialMax = clamp(p.truePotential + randInt(1, 3), p.truePotential, 99);
+  }
+  return squad;
 }
 
 export function createInitialStandings(clubIds: string[]): StandingRow[] {
@@ -670,6 +694,7 @@ export function createInitialGameState(config: NewGameConfig): GameState {
         players: squad,
       };
       recalculatePlayingTimeRoles(club);
+      initializeSquadContractsForTier(club, bp.tier);
       clubs[club.id] = club;
       leagueClubIds.push(club.id);
     }
@@ -693,6 +718,7 @@ export function createInitialGameState(config: NewGameConfig): GameState {
   }
 
   const startLeague = leagues[config.startingLeagueId] ?? leagues['kl_wue_1'];
+  const useRelegationSquad = Boolean(config.relegationBattleSquad || config.testMode);
   let userClubId: string;
 
   if (config.mode === 'custom') {
@@ -710,7 +736,9 @@ export function createInitialGameState(config: NewGameConfig): GameState {
     const customStadium = config.customStadiumName.trim() || `Sportplatz ${customTown}`;
 
     const budgets = getTierBudgets(startLeague.tier);
-    const squad = generateSquad(startLeague.tier, season);
+    const squad = useRelegationSquad
+      ? generateRelegationBattleSquad(startLeague.tier, season)
+      : generateSquad(startLeague.tier, season);
     const customClub: Club = {
       id: customId,
       name: customName,
@@ -722,7 +750,7 @@ export function createInitialGameState(config: NewGameConfig): GameState {
       stadiumCapacity: getTierStadiumCapacity(startLeague.tier),
       leagueId: startLeague.id,
       isUserClub: true,
-      teamMood: 72,
+      teamMood: 68,
       facilities: generateFacilitiesForTier(startLeague.tier),
       cash: startLeague.tier >= 8 ? 5_000 : budgets.cash,
       wageBudget: budgets.wageBudget,
@@ -731,6 +759,7 @@ export function createInitialGameState(config: NewGameConfig): GameState {
       players: squad,
     };
     recalculatePlayingTimeRoles(customClub);
+    initializeSquadContractsForTier(customClub, startLeague.tier);
 
     clubs[customId] = customClub;
     startLeague.clubIds[startLeague.clubIds.length - 1] = customId;
@@ -741,7 +770,12 @@ export function createInitialGameState(config: NewGameConfig): GameState {
         ? config.existingClubId
         : startLeague.clubIds[0];
     clubs[candidateId].isUserClub = true;
-    clubs[candidateId].teamMood = Math.max(clubs[candidateId].teamMood, 68);
+    clubs[candidateId].teamMood = Math.max(clubs[candidateId].teamMood, 66);
+    if (useRelegationSquad) {
+      clubs[candidateId].players = generateRelegationBattleSquad(startLeague.tier, season);
+      recalculatePlayingTimeRoles(clubs[candidateId]);
+      initializeSquadContractsForTier(clubs[candidateId], startLeague.tier);
+    }
     userClubId = candidateId;
   }
 
@@ -789,6 +823,8 @@ export function createInitialGameState(config: NewGameConfig): GameState {
 
   userClub.finances = createInitialClubFinances(userClub, userLeague.tier);
   const youthAcademy = createInitialYouthAcademy(userClub, userLeague.tier);
+  const scouting = createInitialScoutingState(userLeague.tier);
+  const clubRecords = createInitialClubRecords(userClub, userLeague, season);
   const schedule = getSeasonScheduleMap(maxMatchdays);
   const scheduledFriendlies = generateSeasonalFriendlies(
     clubs,
@@ -798,7 +834,7 @@ export function createInitialGameState(config: NewGameConfig): GameState {
   );
 
   return {
-    version: 2,
+    version: 3,
     season,
     currentWeek: 1,
     matchday: 1,
@@ -828,5 +864,10 @@ export function createInitialGameState(config: NewGameConfig): GameState {
     seasonAttendanceTotal: 0,
     seasonHomeMatches: 0,
     seasonNetIncome: 0,
+    activeCouncilRequest: null,
+    lastCouncilRequestWeek: undefined,
+    scouting,
+    clubRecords,
+    testModeEnabled: Boolean(config.testMode),
   };
 }

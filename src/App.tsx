@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Building2,
+  FlaskConical,
   GraduationCap,
   LayoutDashboard,
   Moon,
@@ -12,13 +13,17 @@ import {
 import './App.css';
 import type {
   ClubAlert,
+  CouncilResponseChoice,
   DataPackExport,
   FacilityKey,
   GameState,
   MemberCampaignType,
   MemberFeeTier,
   NewGameConfig,
+  Position,
   RecruitTalkResult,
+  ScoutAgeFocus,
+  ScoutScope,
   TrainingFocus,
   YouthAgeGroup,
   YouthScoutFocus,
@@ -45,6 +50,15 @@ import {
   runMemberCampaign,
   setMemberFeeTier,
 } from './engine/finances';
+import { offerPlayerContract } from './engine/contracts';
+import { fireScout, hireScout, startScoutAssignment } from './engine/scouting';
+import { resolveTeamCouncilRequest } from './engine/teamCouncil';
+import {
+  setTestModeEnabled,
+  testModeSkipSeasons,
+  testModeSkipToSeasonEnd,
+  testModeSwitchLeague,
+} from './engine/testMode';
 import {
   acceptTrialDayPlayer,
   declineTrialDayPlayer,
@@ -65,6 +79,8 @@ import { NewGameWizard } from './components/NewGameWizard';
 import { DashboardView } from './components/DashboardView';
 import { WeeklyReportModal } from './components/WeeklyReportModal';
 import { UrgentAlertModal } from './components/UrgentAlertModal';
+import { TeamCouncilModal } from './components/TeamCouncilModal';
+import { TestModeModal } from './components/TestModeModal';
 import { LeaguesView } from './components/LeaguesView';
 import { SquadView } from './components/SquadView';
 import { YouthAcademyView } from './components/YouthAcademyView';
@@ -136,6 +152,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('dashboard');
   const [recruitTargetClubId, setRecruitTargetClubId] = useState<string | null>(null);
   const [showWeeklyReport, setShowWeeklyReport] = useState(false);
+  const [showCouncilModal, setShowCouncilModal] = useState(false);
+  const [showTestModeModal, setShowTestModeModal] = useState(false);
   const [urgentAlerts, setUrgentAlerts] = useState<ClubAlert[]>([]);
   const [clubInitialSubTab, setClubInitialSubTab] = useState<ClubSubTab>('finances');
   const [clubViewKey, setClubViewKey] = useState(0);
@@ -337,6 +355,10 @@ export default function App() {
   const handleNavigateAlert = useCallback((alert: ClubAlert) => {
     setUrgentAlerts([]);
     setShowWeeklyReport(false);
+    if (alert.type === 'council_request') {
+      setShowCouncilModal(true);
+      return;
+    }
     if (alert.targetClubSubTab) {
       setClubInitialSubTab(alert.targetClubSubTab);
       setClubViewKey((k) => k + 1);
@@ -389,11 +411,32 @@ export default function App() {
     [gameState, showToast],
   );
 
+  const handleOfferPlayerContract = useCallback(
+    (
+      playerId: string,
+      monthlyWage: number,
+      contractSeasons: number,
+    ): { accepted: boolean; message: string } => {
+      if (!gameState) return { accepted: false, message: 'Kein Spielstand aktiv.' };
+      const res = offerPlayerContract(gameState, playerId, monthlyWage, contractSeasons);
+      if (res.error) {
+        showToast(res.error, true);
+        return { accepted: false, message: res.error };
+      }
+      if (res.accepted) {
+        setGameState(res.state);
+        showToast(res.message);
+      }
+      return { accepted: res.accepted, message: res.message };
+    },
+    [gameState, showToast],
+  );
+
   const handleSignTrialist = useCallback(
-    (trialistId: string) => {
+    (trialistId: string, offeredWage?: number) => {
       if (!gameState) return;
       const offer = gameState.trialists.find((t) => t.id === trialistId);
-      const next = signTrialist(gameState, trialistId);
+      const next = signTrialist(gameState, trialistId, offeredWage);
       setGameState(next);
       if (offer) {
         showToast(`${offer.player.name} wurde in den Kader aufgenommen!`);
@@ -416,7 +459,12 @@ export default function App() {
   );
 
   const handleTalkToPlayer = useCallback(
-    (targetClubId: string, playerId: string): RecruitTalkResult => {
+    (
+      targetClubId: string,
+      playerId: string,
+      offeredWage?: number,
+      contractSeasons?: number,
+    ): RecruitTalkResult => {
       if (!gameState) {
         return {
           accepted: false,
@@ -427,12 +475,125 @@ export default function App() {
           factors: [],
         };
       }
-      const { state: next, result } = talkToPlayer(gameState, targetClubId, playerId);
+      const { state: next, result } = talkToPlayer(
+        gameState,
+        targetClubId,
+        playerId,
+        offeredWage,
+        contractSeasons,
+      );
       setGameState(next);
       if (result.accepted) {
         showToast(`${result.playerName} wechselt zu deinem Verein!`);
       }
       return result;
+    },
+    [gameState, showToast],
+  );
+
+  const handleHireScout = useCallback(
+    (candidateId: string) => {
+      if (!gameState) return;
+      const res = hireScout(gameState, candidateId);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(res.message ?? 'Scout eingestellt!');
+    },
+    [gameState, showToast],
+  );
+
+  const handleFireScout = useCallback(
+    (scoutId: string) => {
+      if (!gameState) return;
+      const res = fireScout(gameState, scoutId);
+      setGameState(res.state);
+      if (res.message) showToast(res.message);
+    },
+    [gameState, showToast],
+  );
+
+  const handleStartScoutAssignment = useCallback(
+    (
+      scoutId: string,
+      position: 'ALL' | Position,
+      ageFocus: ScoutAgeFocus,
+      scope: ScoutScope,
+    ) => {
+      if (!gameState) return;
+      const res = startScoutAssignment(gameState, scoutId, position, ageFocus, scope);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(res.message ?? 'Scout wurde beauftragt!');
+    },
+    [gameState, showToast],
+  );
+
+  const handleResolveCouncil = useCallback(
+    (choice: CouncilResponseChoice) => {
+      if (!gameState) return;
+      const res = resolveTeamCouncilRequest(gameState, choice);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      showToast(res.message);
+    },
+    [gameState, showToast],
+  );
+
+  const handleToggleTestMode = useCallback(
+    (enabled: boolean) => {
+      if (!gameState) return;
+      setGameState(setTestModeEnabled(gameState, enabled));
+      showToast(enabled ? 'Testmodus aktiviert!' : 'Testmodus deaktiviert.');
+    },
+    [gameState, showToast],
+  );
+
+  const handleTestSwitchLeague = useCallback(
+    (leagueId: string) => {
+      if (!gameState) return;
+      const res = testModeSwitchLeague(gameState, leagueId);
+      if (res.error) {
+        showToast(res.error, true);
+        return;
+      }
+      setGameState(res.state);
+      setShowWeeklyReport(false);
+      setUrgentAlerts([]);
+      showToast(res.message);
+    },
+    [gameState, showToast],
+  );
+
+  const handleTestSkipToSeasonEnd = useCallback(() => {
+    if (!gameState) return;
+    const next = testModeSkipToSeasonEnd(gameState);
+    setGameState(next);
+    setShowWeeklyReport(false);
+    setUrgentAlerts([]);
+    showToast(`Saison ${next.season} bis zum Saisonende simuliert!`);
+  }, [gameState, showToast]);
+
+  const handleTestSkipSeasons = useCallback(
+    (count: number) => {
+      if (!gameState) return;
+      const next = testModeSkipSeasons(gameState, count);
+      setGameState(next);
+      setShowWeeklyReport(false);
+      setUrgentAlerts([]);
+      const club = next.clubs[next.userClubId];
+      const lg = next.leagues[club.leagueId];
+      showToast(
+        `${count} ${count === 1 ? 'Saison' : 'Saisons'} übersprungen → Saison ${next.season} (${lg?.name ?? ''})`,
+      );
     },
     [gameState, showToast],
   );
@@ -673,6 +834,18 @@ export default function App() {
             })}
           </nav>
 
+          <div style={{ padding: '0 10px 8px' }}>
+            <button
+              type="button"
+              className={`btn btn--sm btn--block ${gameState.testModeEnabled ? 'btn--primary' : 'btn--ghost'}`}
+              style={{ justifyContent: 'center', fontSize: 11.5 }}
+              onClick={() => setShowTestModeModal(true)}
+            >
+              <FlaskConical size={14} />
+              <span>{gameState.testModeEnabled ? 'Testmodus (AN)' : 'Testmodus'}</span>
+            </button>
+          </div>
+
           <div className="sidebar__footer tnum">
             <span>{weekInfo.seasonLabel}</span>
             <span>
@@ -704,6 +877,20 @@ export default function App() {
               <button
                 type="button"
                 className="theme-toggle-btn"
+                style={
+                  gameState.testModeEnabled
+                    ? { background: 'var(--brand-accent)', color: '#ffffff' }
+                    : undefined
+                }
+                onClick={() => setShowTestModeModal(true)}
+                aria-label="Testmodus öffnen"
+                title="Testmodus"
+              >
+                <FlaskConical size={15} />
+              </button>
+              <button
+                type="button"
+                className="theme-toggle-btn"
                 onClick={handleToggleTheme}
                 aria-label={
                   theme === 'dark' ? 'Zum Tagmodus wechseln' : 'Zum Nachtmodus wechseln'
@@ -731,6 +918,7 @@ export default function App() {
                   onStartNextSeason={handleStartNextSeason}
                   onNavigate={setActiveTab}
                   onJumpToRecruit={handleJumpToRecruit}
+                  onOpenCouncilModal={() => setShowCouncilModal(true)}
                 />
               )}
 
@@ -745,6 +933,7 @@ export default function App() {
                 <SquadView
                   state={gameState}
                   onReleasePlayer={handleReleasePlayer}
+                  onOfferContract={handleOfferPlayerContract}
                 />
               )}
 
@@ -769,6 +958,9 @@ export default function App() {
                   onSignTrialist={handleSignTrialist}
                   onDeclineTrialist={handleDeclineTrialist}
                   onTalkToPlayer={handleTalkToPlayer}
+                  onHireScout={handleHireScout}
+                  onFireScout={handleFireScout}
+                  onStartScoutAssignment={handleStartScoutAssignment}
                 />
               )}
 
@@ -784,6 +976,8 @@ export default function App() {
                   onAcceptSponsorOffer={handleAcceptSponsorOffer}
                   onImportDataPack={handleImportDataPack}
                   onResetCareer={handleResetCareer}
+                  onOpenCouncilModal={() => setShowCouncilModal(true)}
+                  onOpenTestMode={() => setShowTestModeModal(true)}
                   onNotify={showToast}
                 />
               )}
@@ -829,7 +1023,7 @@ export default function App() {
         />
       )}
 
-      {/* Urgent Pop-up Alerts (unhappy players, impatient youth, negative finances) */}
+      {/* Urgent Pop-up Alerts */}
       {urgentAlerts.length > 0 && (
         <UrgentAlertModal
           alerts={urgentAlerts}
@@ -837,6 +1031,25 @@ export default function App() {
           onNavigateAlert={handleNavigateAlert}
         />
       )}
+
+      {/* Team Council (Mannschaftsrat) Request Modal */}
+      <TeamCouncilModal
+        state={gameState}
+        isOpen={showCouncilModal}
+        onClose={() => setShowCouncilModal(false)}
+        onResolve={handleResolveCouncil}
+      />
+
+      {/* Testmodus Menu Modal */}
+      <TestModeModal
+        state={gameState}
+        isOpen={showTestModeModal}
+        onClose={() => setShowTestModeModal(false)}
+        onToggleTestMode={handleToggleTestMode}
+        onSwitchLeague={handleTestSwitchLeague}
+        onSkipToSeasonEnd={handleTestSkipToSeasonEnd}
+        onSkipSeasons={handleTestSkipSeasons}
+      />
 
       {/* Toast Notification */}
       {toast && (

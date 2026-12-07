@@ -56,6 +56,21 @@ import {
   getOverdraftLimit,
   runMonthlyFinanceSettlement,
 } from './finances.ts';
+import {
+  getExpectedMonthlyWage,
+  hasContractsForTier,
+  isPlayerUnderpaid,
+} from './contracts.ts';
+import {
+  applySigningEvaluationPhase,
+  generateScoutCandidates,
+  processWeeklySeniorScouting,
+} from './scouting.ts';
+import { processWeeklyTeamCouncil } from './teamCouncil.ts';
+import {
+  recordOfficialUserMatch,
+  recordSeasonEndMilestones,
+} from './history.ts';
 
 const INJURY_CATALOG: readonly { name: string; minWeeks: number; maxWeeks: number }[] = [
   { name: 'Oberschenkelprellung', minWeeks: 1, maxWeeks: 1 },
@@ -138,11 +153,12 @@ export function getClubAverageStamina(club: Club): number {
 export function getPlayerMatchRating(player: Player): number {
   const stamina = getPlayerStamina(player);
   const morale = getPlayerMorale(player);
+  const baseRating = player.trueRating ?? player.rating;
   const formMod = (player.form - 65) * 0.08;
   const staminaMod =
     stamina >= 75 ? (stamina - 75) * 0.04 : (stamina - 75) * 0.16;
   const moraleMod = (morale - 65) * 0.05;
-  return clamp(player.rating + formMod + staminaMod + moraleMod, 5, 99);
+  return clamp(baseRating + formMod + staminaMod + moraleMod, 5, 99);
 }
 
 /**
@@ -340,6 +356,8 @@ interface MatchSimulationResult {
   homeMoodDelta: number;
   awayMoodDelta: number;
   events: MatchEventNote[];
+  homeSquad: { starters: Player[]; subs: Player[] };
+  awaySquad: { starters: Player[]; subs: Player[] };
 }
 
 function simulateSingleMatch(
@@ -524,23 +542,25 @@ function simulateSingleMatch(
     }
 
     // Harder Teamstimmung + passive personality effects
-    let rawMoodDelta = won ? (isHome ? 2 : 3) : drawn ? 0 : -3;
+    let rawMoodDelta = won ? (isHome ? 1 : 2) : drawn ? 0 : -3;
 
     // Anführer dampens loss drops
     if (!won && !drawn && club.players.some((p) => p.personality === 'Anführer')) {
       rawMoodDelta += 1;
     }
 
-    // Subtle natural pressure drift when mood is very high
-    if (club.teamMood > 78) {
+    // Natural pressure drift when mood is high (staying >80 requires active management)
+    if (club.teamMood > 82) {
+      rawMoodDelta -= 2;
+    } else if (club.teamMood > 72) {
       rawMoodDelta -= 1;
     }
 
     // Passive drag from Egoist / Systemsprenger in squad
     for (const p of club.players) {
-      if (p.personality === 'Egoist' && Math.random() < 0.14) {
+      if (p.personality === 'Egoist' && Math.random() < 0.16) {
         rawMoodDelta -= 1;
-      } else if (p.personality === 'Systemsprenger' && Math.random() < 0.24) {
+      } else if (p.personality === 'Systemsprenger' && Math.random() < 0.28) {
         rawMoodDelta -= 1;
       }
     }
@@ -615,6 +635,8 @@ function simulateSingleMatch(
     homeMoodDelta,
     awayMoodDelta,
     events,
+    homeSquad,
+    awaySquad,
   };
 }
 
@@ -703,12 +725,12 @@ function applyUserMatchdayFinances(
       return { grossRevenue, matchCosts, netIncome };
     }
   } else {
-    // Semi-pro / Pro leagues (Tier 1-4)
-    const sponsorMap: Record<number, number> = {
-      1: 900_000,
-      2: 260_000,
-      3: 65_000,
-      4: 14_000,
+    // Semi-pro / Pro leagues (Tier 1-4): player wages are settled monthly in finances.ts
+    const tvShareMap: Record<number, number> = {
+      1: 420_000,
+      2: 120_000,
+      3: 32_000,
+      4: 6_500,
     };
     const ticketPriceMap: Record<number, number> = {
       1: 32,
@@ -716,13 +738,14 @@ function applyUserMatchdayFinances(
       3: 15,
       4: 9,
     };
-    const sponsorShare = sponsorMap[tier] ?? 14_000;
-    const matchdayWages = Math.round(userClub.wageBudget / 38);
+    const tvShare = tvShareMap[tier] ?? 6_500;
     const gateIncome = isHome
       ? Math.round(attendance * (ticketPriceMap[tier] ?? 10) * (1 + userClub.facilities.clubhouse * 0.03))
       : 0;
-    const grossRevenue = gateIncome + sponsorShare;
-    const matchCosts = matchdayWages;
+    const grossRevenue = gateIncome + tvShare;
+    const matchCosts = isHome
+      ? Math.round(gateIncome * 0.28 + (5 - tier) * 1_800)
+      : Math.round((5 - tier) * 900);
     const netIncome = grossRevenue - matchCosts;
     userClub.cash += netIncome;
     return { grossRevenue, matchCosts, netIncome };
@@ -768,7 +791,16 @@ function simulateCupRoundIfScheduled(
       undefined,
       involvesUser,
     );
-    const { homeGoals, awayGoals, attendance, homeMoodDelta, awayMoodDelta, events } = result;
+    const {
+      homeGoals,
+      awayGoals,
+      attendance,
+      homeMoodDelta,
+      awayMoodDelta,
+      events,
+      homeSquad,
+      awaySquad,
+    } = result;
 
     const winnerId = homeGoals > awayGoals ? home.id : away.id;
     const winner = state.clubs[winnerId];
@@ -781,6 +813,20 @@ function simulateCupRoundIfScheduled(
       const isHome = home.id === userClub.id;
       const userWon = winnerId === userClub.id;
       const opponent = isHome ? away : home;
+      const userSquad = isHome ? homeSquad : awaySquad;
+
+      recordOfficialUserMatch(state, {
+        userGoals: isHome ? homeGoals : awayGoals,
+        opponentGoals: isHome ? awayGoals : homeGoals,
+        opponentName: opponent.name,
+        attendance,
+        isHome,
+        competitionName: `${cup.name} (${cup.roundName})`,
+        matchday: week,
+        starters: userSquad.starters,
+        subs: userSquad.subs,
+        events,
+      });
 
       const finances = applyUserMatchdayFinances(userClub, userLeague, isHome, attendance);
       const totalGross = finances.grossRevenue + (userWon ? prize : 0);
@@ -1098,15 +1144,26 @@ function processPendingTransfersForWindow(
     const idx = fromClub.players.findIndex((p) => p.id === pt.playerId);
     if (idx === -1) continue;
 
-    const [player] = fromClub.players.splice(idx, 1);
-    player.joinedSeason = state.season;
-    player.isTrialist = undefined;
-    userClub.players.push(player);
+    const [rawPlayer] = fromClub.players.splice(idx, 1);
+    const evaluatedPlayer = applySigningEvaluationPhase(
+      rawPlayer,
+      state,
+      pt.estimatedRating,
+    );
+    evaluatedPlayer.joinedSeason = state.season;
+    evaluatedPlayer.isTrialist = undefined;
+    if (typeof pt.offeredWage === 'number') {
+      evaluatedPlayer.monthlyWage = pt.offeredWage;
+    }
+    if (typeof pt.contractSeasons === 'number') {
+      evaluatedPlayer.contractSeasonsLeft = pt.contractSeasons;
+    }
+    userClub.players.push(evaluatedPlayer);
 
     recalculatePlayingTimeRoles(fromClub);
     recalculatePlayingTimeRoles(userClub);
 
-    const arrivalLabel = `${player.name} (${player.position}, Stärke ${player.rating}, von ${pt.fromClubName})`;
+    const arrivalLabel = `${evaluatedPlayer.name} (${evaluatedPlayer.position}, ~${evaluatedPlayer.rating}, von ${pt.fromClubName})`;
     arrivals.push(arrivalLabel);
 
     const windowLabel =
@@ -1115,8 +1172,8 @@ function processPendingTransfersForWindow(
         : 'Wechselperiode II (Winter)';
     addNews(
       state,
-      `Neuzugang eingetroffen: ${player.name}`,
-      `${player.name} (${player.position}, ${player.age} J.) wechselt mit Öffnung der ${windowLabel} von ${pt.fromClubName} zu ${userClub.name}!`,
+      `Neuzugang eingetroffen: ${evaluatedPlayer.name}`,
+      `${evaluatedPlayer.name} (${evaluatedPlayer.position}, ${evaluatedPlayer.age} J.) wechselt mit Öffnung der ${windowLabel} von ${pt.fromClubName} zu ${userClub.name}! In den ersten 4 Wochen zeigt sich im Training seine wahre Stärke.`,
       'recruiting',
     );
   }
@@ -1149,7 +1206,7 @@ export const TRAINING_FOCUS_CONFIG: Record<TrainingFocus, TrainingFocusConfig> =
     formMin: 0,
     formMax: 1,
     moodMin: 0,
-    moodMax: 1,
+    moodMax: 0,
     moraleDelta: 0,
     injuryMult: 1.0,
   },
@@ -1175,21 +1232,21 @@ export const TRAINING_FOCUS_CONFIG: Record<TrainingFocus, TrainingFocusConfig> =
     formMin: 1,
     formMax: 3,
     moodMin: 0,
-    moodMax: 1,
+    moodMax: 0,
     moraleDelta: 1,
     injuryMult: 0.72,
   },
   teamspirit: {
     label: 'Teamgeist',
-    shortEffect: 'Stimmung & Moral +3 · Frische +15 · Wachstum 0,75×',
+    shortEffect: 'Stimmung +2 · Moral +2 · Frische +15 · Wachstum 0,75×',
     growthMult: 0.75,
     staminaMin: 14,
     staminaMax: 17,
     formMin: 0,
     formMax: 1,
-    moodMin: 2,
-    moodMax: 3,
-    moraleDelta: 3,
+    moodMin: 1,
+    moodMax: 2,
+    moraleDelta: 2,
     injuryMult: 0.7,
   },
 };
@@ -1290,6 +1347,7 @@ function runWeeklyTraining(state: GameState, week: number): WeeklyTrainingReport
   const cfg = TRAINING_FOCUS_CONFIG[focus];
 
   const developedPlayers: WeeklyTrainingReport['developedPlayers'] = [];
+  const evaluatedPlayers: NonNullable<WeeklyTrainingReport['evaluatedPlayers']> = [];
   const injuries: WeeklyTrainingReport['injuries'] = [];
   const recoveredPlayers: string[] = [];
 
@@ -1304,7 +1362,7 @@ function runWeeklyTraining(state: GameState, week: number): WeeklyTrainingReport
     const prevAvgStamina = getClubAverageStamina(userClub);
     const prevMood = userClub.teamMood;
 
-    // 1. Heal existing injuries
+    // 1. Heal existing injuries & progress 4-week Kennenlernphase for new signings
     for (const p of userClub.players) {
       if ((p.injuredWeeks ?? 0) > 0) {
         p.injuredWeeks = Math.max(0, (p.injuredWeeks ?? 0) - 1);
@@ -1314,12 +1372,64 @@ function runWeeklyTraining(state: GameState, week: number): WeeklyTrainingReport
           recoveredPlayers.push(p.name);
         }
       }
+
+      if ((p.evaluationWeeksLeft ?? 0) > 0 && typeof p.trueRating === 'number') {
+        const weeksLeft = p.evaluationWeeksLeft ?? 1;
+        const diff = p.trueRating - p.rating;
+        if (weeksLeft <= 1) {
+          const initialEst = p.initialEstimatedRating ?? p.rating;
+          p.rating = p.trueRating;
+          p.truePotential = Math.max(p.truePotential, p.rating);
+          p.potentialMin = clamp(Math.min(p.potentialMin, p.truePotential), p.rating, p.truePotential);
+          p.potentialMax = Math.max(p.potentialMax, p.truePotential);
+          p.evaluationWeeksLeft = 0;
+          evaluatedPlayers.push({
+            playerId: p.id,
+            playerName: p.name,
+            estimatedRating: initialEst,
+            finalRating: p.rating,
+          });
+          const delta = p.rating - initialEst;
+          const deltaLabel = delta > 0 ? `+${delta}` : `${delta}`;
+          addNews(
+            state,
+            `Einschätzung abgeschlossen: ${p.name} (Stärke ${p.rating})`,
+            `Nach 4 Wochen im Training steht die echte Stärke von ${p.name} fest: ${p.rating} (ursprüngliche Einschätzung: ${initialEst}, ${deltaLabel}).`,
+            'club',
+          );
+        } else {
+          // Reveal a portion of the gap each week
+          const step = Math.round(diff / weeksLeft);
+          p.rating = clamp(p.rating + step, 10, 95);
+          p.evaluationWeeksLeft = weeksLeft - 1;
+        }
+      }
     }
 
-    // 2. Apply training focus to mood, stamina, morale & form + accumulate realistic trainingProgress
-    const rawMoodGain =
-      randInt(cfg.moodMin, cfg.moodMax) +
-      (userClub.facilities.clubhouse >= 5 && Math.random() < 0.35 ? 1 : 0);
+    // 2. Apply training focus + realistic mood pressure (staying >80 requires active management)
+    const userLeague = state.leagues[userClub.leagueId];
+    const avgLeagueFac =
+      userLeague && userLeague.clubIds.length > 0
+        ? userLeague.clubIds.reduce(
+            (sum, cid) => sum + getFacilityScore(state.clubs[cid]?.facilities ?? userClub.facilities),
+            0,
+          ) / userLeague.clubIds.length
+        : 2;
+    const myFac = getFacilityScore(userClub.facilities);
+    const unhappyCount = userClub.players.filter((p) => p.wantsToLeave).length;
+
+    let rawMoodGain = randInt(cfg.moodMin, cfg.moodMax);
+    if (userClub.teamMood > 84) {
+      rawMoodGain -= 2;
+    } else if (userClub.teamMood > 72) {
+      rawMoodGain -= 1;
+    }
+    if (myFac < avgLeagueFac - 0.6 && Math.random() < 0.4) {
+      rawMoodGain -= 1;
+    }
+    if (unhappyCount >= 2) {
+      rawMoodGain -= 1;
+    }
     userClub.teamMood = clamp(userClub.teamMood + rawMoodGain, 15, 98);
     moodDelta = userClub.teamMood - prevMood;
 
@@ -1477,6 +1587,7 @@ function runWeeklyTraining(state: GameState, week: number): WeeklyTrainingReport
     avgStamina,
     staminaAvgDelta,
     developedPlayers,
+    evaluatedPlayers,
     injuries,
     recoveredPlayers,
   };
@@ -1484,7 +1595,7 @@ function runWeeklyTraining(state: GameState, week: number): WeeklyTrainingReport
 
 /**
  * Evaluates senior player satisfaction (morale), sets early "wantsToLeave" warnings,
- * and handles realistic departures of unhappy or overqualified players.
+ * and handles realistic departures of unhappy, underpaid, or overqualified players.
  * Respects a minimum squad size of 13 players.
  */
 interface SeniorDepartureCheckResult {
@@ -1508,6 +1619,7 @@ function evaluateSeniorMoraleAndDepartures(
   }
 
   const tier = clamp(userLeague.tier, 1, 8);
+  const hasContracts = hasContractsForTier(tier);
   const tierStarterAvg = TIER_EXPECTED_STARTER_RATING[tier] ?? 24;
   const clubMatches = getClubMatchesPlayed(state, userClub);
   const departures: PlayerDeparture[] = [];
@@ -1524,7 +1636,7 @@ function evaluateSeniorMoraleAndDepartures(
     const isBenchwarmer = clubMatches >= 4 && p.playingTimeRole === 'Bankdrücker';
     if (clubMatches >= 4) {
       if (p.playingTimeRole === 'Stammspieler') {
-        morale += 2;
+        morale += 1;
       } else if (p.playingTimeRole === 'Bankdrücker') {
         let benchDrop = 3;
         if (p.personality === 'Egoist' || p.personality === 'Systemsprenger') {
@@ -1537,15 +1649,16 @@ function evaluateSeniorMoraleAndDepartures(
       }
     }
 
-    // 2. Team mood influence
-    if (userClub.teamMood < 45) {
+    // 2. Team mood / chemistry influence
+    if (userClub.teamMood < 48) {
       morale -= 2;
-    } else if (userClub.teamMood >= 75) {
+    } else if (userClub.teamMood >= 78) {
       morale += 1;
     }
 
     // 3. Overqualification (player is clearly too good for this league tier)
-    const isOverqualified = tier > 1 && p.rating >= tierStarterAvg + 7;
+    const trueRating = p.trueRating ?? p.rating;
+    const isOverqualified = tier > 1 && trueRating >= tierStarterAvg + 7;
     if (isOverqualified) {
       const loyaltyShield =
         p.loyalty >= 86 || p.personality === 'Lokalpatriot' ? 1 : 0;
@@ -1555,7 +1668,17 @@ function evaluateSeniorMoraleAndDepartures(
       }
     }
 
-    // 4. Severe exhaustion drags morale slightly
+    // 4. Wage / Aufwandsentschädigung dissatisfaction (ab Landesliga / Tier <= 6)
+    const underpaid = hasContracts && isPlayerUnderpaid(p, tier);
+    const expectedWage = hasContracts ? getExpectedMonthlyWage(p, tier) : 0;
+    if (underpaid) {
+      // Key players & starters feel underpayment more strongly
+      const isKey = p.playingTimeRole === 'Stammspieler' || trueRating >= tierStarterAvg;
+      const wageDrop = isKey ? 3 : 2;
+      morale -= wageDrop;
+    }
+
+    // 5. Severe exhaustion drags morale slightly
     if (stamina < 35) {
       morale -= 1;
     }
@@ -1563,18 +1686,19 @@ function evaluateSeniorMoraleAndDepartures(
     morale = clamp(morale, 10, 100);
     p.morale = morale;
 
-    // 5. Determine whether player wants to leave and why
+    // 6. Determine whether player wants to leave and why
     const wasWantsToLeave = Boolean(p.wantsToLeave);
     let leaveReason: string | undefined;
-    if (isOverqualified && morale < 60 && p.loyalty < 84) {
+    if (underpaid && morale < 55) {
+      leaveReason = `Unzufrieden mit dem Gehalt (erwartet ca. ${expectedWage.toLocaleString('de-DE')} €/Mo.) – Konkurrenten klopfen an`;
+    } else if (isOverqualified && morale < 60 && p.loyalty < 84) {
       leaveReason = 'Zu stark für diese Liga – sucht höhere Herausforderung';
     } else if (isBenchwarmer && morale < 45) {
       leaveReason = 'Unzufrieden mit zu wenig Spielzeit';
+    } else if (morale < 42 && userClub.teamMood < 52) {
+      leaveReason = 'Unzufrieden mit der Teamchemie – erwägt Wechsel zur Konkurrenz';
     } else if (morale < 38) {
-      leaveReason =
-        userClub.teamMood < 45
-          ? 'Unzufrieden mit der schlechten Kabinenstimmung'
-          : 'Unzufrieden mit der eigenen Situation im Verein';
+      leaveReason = 'Unzufrieden mit der eigenen Situation im Verein';
     }
 
     if (leaveReason) {
@@ -1597,7 +1721,7 @@ function evaluateSeniorMoraleAndDepartures(
       }
     }
 
-    // 6. Roll actual departure (max 1 senior departure per week, min squad size 13)
+    // 7. Roll actual departure (max 1 senior departure per week, min squad size 13)
     const canLeave =
       departures.length === 0 &&
       currentSquadSize > 13 &&
@@ -2104,6 +2228,13 @@ export function advanceWeek(state: GameState): GameState {
 
   // b) Run weekly training, injury healing & training injury roll
   const trainingReport = runWeeklyTraining(next, currentWeek);
+  for (const ev of trainingReport.evaluatedPlayers ?? []) {
+    const diff = ev.finalRating - ev.estimatedRating;
+    const sign = diff > 0 ? `+${diff}` : `${diff}`;
+    notes.push(
+      `Kennenlernphase beendet: ${ev.playerName} hat echte Stärke ${ev.finalRating} (Einschätzung: ${ev.estimatedRating}, ${sign}).`,
+    );
+  }
 
   // c & d) Simulate any scheduled league matchday for this week
   const scheduledMdEntry = Object.entries(next.matchdayWeeks ?? {}).find(
@@ -2123,12 +2254,36 @@ export function advanceWeek(state: GameState): GameState {
         if (!home || !away) continue;
 
         const involvesUser = home.id === userClub.id || away.id === userClub.id;
-        const { homeGoals, awayGoals, attendance, homeMoodDelta, awayMoodDelta, events } =
-          simulateSingleMatch(fx, home, away, league.tier, false, league, involvesUser);
+        const {
+          homeGoals,
+          awayGoals,
+          attendance,
+          homeMoodDelta,
+          awayMoodDelta,
+          events,
+          homeSquad,
+          awaySquad,
+        } = simulateSingleMatch(fx, home, away, league.tier, false, league, involvesUser);
         updateLeagueStandings(league, next.clubs, home.id, away.id, homeGoals, awayGoals);
 
         if (involvesUser) {
           const isHome = home.id === userClub.id;
+          const opp = isHome ? away : home;
+          const userSquad = isHome ? homeSquad : awaySquad;
+
+          recordOfficialUserMatch(next, {
+            userGoals: isHome ? homeGoals : awayGoals,
+            opponentGoals: isHome ? awayGoals : homeGoals,
+            opponentName: opp.name,
+            attendance,
+            isHome,
+            competitionName: league.name,
+            matchday: md,
+            starters: userSquad.starters,
+            subs: userSquad.subs,
+            events,
+          });
+
           const finances = applyUserMatchdayFinances(userClub, league, isHome, attendance);
           const { grossRevenue, matchCosts, netIncome } = finances;
 
@@ -2159,7 +2314,6 @@ export function advanceWeek(state: GameState): GameState {
 
           const userGoals = isHome ? homeGoals : awayGoals;
           const oppGoals = isHome ? awayGoals : homeGoals;
-          const opp = isHome ? away : home;
 
           const outcomeLabel =
             userGoals > oppGoals
@@ -2216,6 +2370,18 @@ export function advanceWeek(state: GameState): GameState {
     moodEvents.push(moodEv);
   }
 
+  // Process weekly senior scouting assignments (ab Landesliga)
+  const completedScoutReports = processWeeklySeniorScouting(next, currentWeek);
+  for (const rep of completedScoutReports) {
+    notes.push(`Scout-Bericht von ${rep.scoutName} eingetroffen (${rep.entries.length} Spieler).`);
+  }
+
+  // Process weekly Team Council (Mannschaftsrat) wishes
+  const councilRes = processWeeklyTeamCouncil(next, currentWeek);
+  if (councilRes.expiredNote) {
+    notes.push(councilRes.expiredNote);
+  }
+
   // Evaluate senior morale/departures and impatient youth academy departures
   const transferWindowOpen = getTransferWindowStatus(currentWeek).isOpen;
   const seniorCheck = evaluateSeniorMoraleAndDepartures(next, transferWindowOpen);
@@ -2225,11 +2391,37 @@ export function advanceWeek(state: GameState): GameState {
     ...youthCheck.departures,
   ];
 
-  // Monthly (every 4 weeks) recurring finance settlement (members, sponsors, running costs)
+  // Monthly (every 4 weeks) recurring finance settlement (members, sponsors, wages, scouts, running costs)
   const monthlyFinance = runMonthlyFinanceSettlement(next, currentWeek) ?? undefined;
 
-  // Build urgent pop-up alerts (unhappy players, impatient youth, finances in the red)
+  // Build urgent pop-up alerts (council request, scout report, unhappy players, impatient youth, finances in the red)
   const alerts: ClubAlert[] = [];
+
+  if (councilRes.newRequest) {
+    alerts.push({
+      id: makeId('alert_council'),
+      type: 'council_request',
+      severity: 'warning',
+      title: `Mannschaftsrat: ${councilRes.newRequest.title}`,
+      message: councilRes.newRequest.message,
+      actionLabel: 'Wunsch beantworten',
+      targetTab: 'club',
+      targetClubSubTab: 'events',
+    });
+  }
+
+  if (completedScoutReports.length > 0) {
+    const rep = completedScoutReports[0];
+    alerts.push({
+      id: makeId('alert_scout'),
+      type: 'scout_report',
+      severity: 'warning',
+      title: `Scout-Bericht: ${rep.entries.length} Spieler gefunden`,
+      message: `${rep.scoutName} hat die Suche (${rep.focusLabel}) abgeschlossen und passende Kandidaten zusammengestellt.`,
+      actionLabel: 'Zum Scouting',
+      targetTab: 'recruiting',
+    });
+  }
 
   if (seniorCheck.newlyUnhappy.length > 0) {
     const names = seniorCheck.newlyUnhappy
@@ -2699,6 +2891,9 @@ function progressSquadsForNewSeason(state: GameState, newSeason: number): void {
       p.isTrialist = undefined;
       p.injuredWeeks = 0;
       p.injuryName = undefined;
+      if (typeof p.contractSeasonsLeft === 'number' && p.contractSeasonsLeft > 0) {
+        p.contractSeasonsLeft = Math.max(0, p.contractSeasonsLeft - 1);
+      }
 
       nextPlayers.push(p);
     }
@@ -2721,6 +2916,7 @@ export function startNextSeason(state: GameState): GameState {
     oldLeague.standings.findIndex((s) => s.clubId === userClub.id) + 1;
   const finalPoints = oldLeague.standings[finalPosition - 1]?.points ?? 0;
   const cupResult = getUserCupResultLabel(next);
+  const cupWinner = next.cup.winnerClubId === userClub.id;
 
   // Resolve promotion and relegation between all tiers
   resolveAllPromotionsAndRelegations(next);
@@ -2729,6 +2925,16 @@ export function startNextSeason(state: GameState): GameState {
   const newTier = newLeague.tier;
   const promoted = newTier < oldTier;
   const relegated = newTier > oldTier;
+
+  // Record season-end milestones & single-season player records before stats reset
+  recordSeasonEndMilestones(next, {
+    oldLeague,
+    newLeague,
+    finalPosition,
+    promoted,
+    relegated,
+    cupWinner,
+  });
 
   const summary: SeasonSummary = {
     season: next.season,
@@ -2759,6 +2965,16 @@ export function startNextSeason(state: GameState): GameState {
 
   // Settle season sponsor bonuses, auto-renew baseline deals, and refresh sponsor offers
   advanceFinancesForNewSeason(next, finalPosition, newTier);
+
+  // Refresh senior scouting candidate pool for the new tier
+  if (next.scouting) {
+    next.scouting.availableCandidates = generateScoutCandidates(newTier);
+    for (const s of next.scouting.hiredScouts) {
+      s.activeAssignment = null;
+    }
+  }
+  next.activeCouncilRequest = null;
+  next.lastCouncilRequestWeek = undefined;
 
   // Generate fresh round-robin fixtures and initial standings for all leagues
   for (const lid of next.leagueOrder) {
@@ -2813,10 +3029,14 @@ export function startNextSeason(state: GameState): GameState {
   }
 
   if (promoted) {
+    const unlockNote =
+      oldTier >= 7 && newTier <= 6
+        ? ' Neu freigeschaltet: Verträge mit Aufwandsentschädigung & eigene Scouts!'
+        : '';
     addNews(
       next,
       `AUFSTIEG! ${userClub.name} spielt jetzt in der ${newLeague.name}!`,
-      `Nach einer starken Saison (Platz ${finalPosition}) steigt dein Verein in Tier ${newTier} auf. Viel Erfolg in Saison ${newSeason}!`,
+      `Nach einer starken Saison (Platz ${finalPosition}) steigt dein Verein in Tier ${newTier} auf.${unlockNote} Viel Erfolg in Saison ${newSeason}!`,
       'league',
     );
   } else if (relegated) {

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { MapPin, Moon, Shield, Sparkles, Sun, Users } from 'lucide-react';
+import { FlaskConical, MapPin, Moon, Shield, Sparkles, Sun, Users } from 'lucide-react';
 import type { NewGameConfig } from '../engine/types';
-import { KREISLIGA_OPTIONS } from '../engine/bavariaData';
+import { KREISLIGA_OPTIONS, LEAGUE_BLUEPRINTS } from '../engine/bavariaData';
 import { getPresetClubsForLeague } from '../engine/generator';
 import { ClubCrest } from './ClubCrest';
 import { APP_VERSION } from '../version';
@@ -39,7 +39,8 @@ export function NewGameWizard({
   theme,
   onToggleTheme,
 }: NewGameWizardProps) {
-  const defaultLeagueId = KREISLIGA_OPTIONS[0]?.id ?? 'kl-wuerzburg-1';
+  const defaultLeagueId = KREISLIGA_OPTIONS[0]?.id ?? 'kl_wue_1';
+  const [testMode, setTestMode] = useState<boolean>(false);
   const [startingLeagueId, setStartingLeagueId] = useState<string>(defaultLeagueId);
   const [mode, setMode] = useState<'custom' | 'existing'>('custom');
 
@@ -50,6 +51,17 @@ export function NewGameWizard({
   const [customStadiumName, setCustomStadiumName] = useState('Sportplatz am Mainbogen');
   const [primaryColor, setPrimaryColor] = useState('#0f3d2e');
   const [secondaryColor, setSecondaryColor] = useState('#f5c451');
+
+  const leagueOptions = useMemo(() => {
+    if (testMode) {
+      return LEAGUE_BLUEPRINTS.map((bp) => ({
+        id: bp.id,
+        name: bp.name,
+        region: `Tier ${bp.tier} · ${bp.region}`,
+      }));
+    }
+    return KREISLIGA_OPTIONS;
+  }, [testMode]);
 
   // Existing club selection
   const presetClubs = useMemo(
@@ -68,6 +80,16 @@ export function NewGameWizard({
     setStartingLeagueId(leagueId);
     const nextPresets = getPresetClubsForLeague(leagueId);
     setSelectedExistingId(nextPresets[0]?.id ?? '');
+  };
+
+  const handleToggleTestMode = () => {
+    setTestMode((prev) => {
+      const next = !prev;
+      if (!next && !KREISLIGA_OPTIONS.some((o) => o.id === startingLeagueId)) {
+        handleLeagueChange(defaultLeagueId);
+      }
+      return next;
+    });
   };
 
   const canStart =
@@ -91,6 +113,8 @@ export function NewGameWizard({
       customStadiumName: customStadiumName.trim(),
       primaryColor,
       secondaryColor,
+      testMode,
+      relegationBattleSquad: testMode,
     });
   };
 
@@ -103,25 +127,44 @@ export function NewGameWizard({
               <Sparkles size={14} />
               Vereinsboss {APP_VERSION} · Bayern / Raum Würzburg
             </div>
-            <button
-              type="button"
-              className="theme-toggle-btn theme-toggle-btn--pill"
-              onClick={onToggleTheme}
-              aria-label={
-                theme === 'dark' ? 'Zum Tagmodus wechseln' : 'Zum Nachtmodus wechseln'
-              }
-            >
-              {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
-              <span>{theme === 'dark' ? 'Tag' : 'Nacht'}</span>
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                type="button"
+                className="theme-toggle-btn theme-toggle-btn--pill"
+                style={
+                  testMode
+                    ? {
+                        background: 'var(--brand-accent)',
+                        color: '#ffffff',
+                        borderColor: 'var(--brand-accent)',
+                      }
+                    : undefined
+                }
+                onClick={handleToggleTestMode}
+              >
+                <FlaskConical size={14} />
+                <span>{testMode ? 'Testmodus: AN' : 'Testmodus'}</span>
+              </button>
+              <button
+                type="button"
+                className="theme-toggle-btn theme-toggle-btn--pill"
+                onClick={onToggleTheme}
+                aria-label={
+                  theme === 'dark' ? 'Zum Tagmodus wechseln' : 'Zum Nachtmodus wechseln'
+                }
+              >
+                {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+                <span>{theme === 'dark' ? 'Tag' : 'Nacht'}</span>
+              </button>
+            </div>
           </div>
           <h1 className="wizard-hero__title">
             Vom Kreisliga-Sportplatz in die Bundesliga
           </h1>
           <p className="wizard-hero__desc">
-            Starte als Vorsitzender ganz unten in der 8. Liga. In den Amateurligen gibt es
-            keine Gehälter oder Ablösen — hier zählen Teamstimmung, Sportplatz-Ausstattung
-            und echte Spielergespräche mit Kickern aus den Nachbarorten.
+            Starte als Vorsitzender ganz unten in der 8. Liga. In Kreisliga &amp; Bezirksliga
+            zählen Teamstimmung und Sportplatz — ab der Landesliga schaltest du Verträge,
+            Aufwandsentschädigungen und eigene Scouts frei!
           </p>
         </header>
 
@@ -130,17 +173,20 @@ export function NewGameWizard({
             <div>
               <h2 className="card__title">
                 <MapPin size={18} />
-                1. Kreisliga im Raum Würzburg wählen
+                {testMode
+                  ? '1. Startliga frei wählen (Testmodus · Abstiegskampf-Kader)'
+                  : '1. Kreisliga im Raum Würzburg wählen'}
               </h2>
               <p className="card__subtitle">
-                Alle 6 regionalen Kreisligen werden parallel simuliert — inklusive direkter
-                Nachbarvereine für Spielergespräche.
+                {testMode
+                  ? 'Im Testmodus kannst du in jeder Liga (1. Liga bis Kreisliga) mit einem angepassten Abstiegskampf-Kader starten und Saisons überspringen.'
+                  : 'Alle 6 regionalen Kreisligen werden parallel simuliert — inklusive direkter Nachbarvereine für Spielergespräche.'}
               </p>
             </div>
           </div>
 
           <div className="league-choice-grid">
-            {KREISLIGA_OPTIONS.map((opt) => {
+            {leagueOptions.map((opt) => {
               const selected = opt.id === startingLeagueId;
               return (
                 <button

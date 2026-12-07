@@ -10,7 +10,16 @@ import type {
   RecruitFactor,
   RecruitTalkResult,
 } from './types';
-import { getTransferWindowStatus } from './calendar';
+import { getTransferWindowStatus } from './calendar.ts';
+import {
+  evaluateWageOfferBonus,
+  getExpectedMonthlyWage,
+  hasContractsForTier,
+} from './contracts.ts';
+import {
+  applySigningEvaluationPhase,
+  getPerceivedPlayerRating,
+} from './scouting.ts';
 
 export const PERSONALITY_META: Record<
   PlayerPersonality,
@@ -430,9 +439,14 @@ export function organizeTeamEvent(
 }
 
 // Vereinslose / Probetraining-Spieler dürfen nach BFV/DFB-Regeln jederzeit verpflichtet werden (unabhängig von Wechselfenstern).
-export function signTrialist(state: GameState, trialistId: string): GameState {
+export function signTrialist(
+  state: GameState,
+  trialistId: string,
+  offeredWage?: number,
+): GameState {
   const userClub = state.clubs[state.userClubId];
-  if (!userClub) {
+  const userLeague = userClub ? state.leagues[userClub.leagueId] : undefined;
+  if (!userClub || !userLeague) {
     return state;
   }
 
@@ -443,10 +457,21 @@ export function signTrialist(state: GameState, trialistId: string): GameState {
     return state;
   }
 
+  const hasContracts = hasContractsForTier(userLeague.tier);
+  const expectedWage = hasContracts
+    ? getExpectedMonthlyWage(offer.player, userLeague.tier)
+    : 0;
+  const finalWage = hasContracts
+    ? Math.max(0, Math.round(offeredWage ?? expectedWage))
+    : 0;
+
+  const evaluatedPlayer = applySigningEvaluationPhase(offer.player, state);
   const signedPlayer: Player = {
-    ...offer.player,
+    ...evaluatedPlayer,
     isTrialist: false,
     joinedSeason: state.season,
+    monthlyWage: finalWage,
+    contractSeasonsLeft: hasContracts ? 2 : undefined,
   };
 
   const updatedClub: Club = {
@@ -454,11 +479,15 @@ export function signTrialist(state: GameState, trialistId: string): GameState {
     players: [...userClub.players, signedPlayer],
   };
 
+  const wageNote = hasContracts
+    ? ` Vertrag: ${finalWage.toLocaleString('de-DE')} €/Monat.`
+    : '';
+
   const newsItem = createNewsItem(
     state,
     'recruiting',
     `Neuzugang: ${signedPlayer.name} bleibt!`,
-    `Probespieler ${signedPlayer.name} (${signedPlayer.position}, ${signedPlayer.age} Jahre) hat im Probetraining überzeugt und schließt sich ab sofort ${userClub.name} an.`,
+    `Probespieler ${signedPlayer.name} (${signedPlayer.position}, ${signedPlayer.age} Jahre) hat im Probetraining überzeugt und schließt sich ab sofort ${userClub.name} an.${wageNote} In den ersten 4 Wochen lernst du seine wahre Stärke kennen.`,
   );
 
   return {
@@ -526,6 +555,7 @@ interface InternalRecruitEvaluation {
     facilities: number;
     league: number;
     loyalty: number;
+    wage: number;
   };
 }
 
@@ -533,6 +563,7 @@ function evaluateRecruitDetailed(
   state: GameState,
   targetClubId: string,
   playerId: string,
+  offeredWage?: number,
 ): InternalRecruitEvaluation {
   const userClub = state.clubs[state.userClubId];
   const targetClub = state.clubs[targetClubId];
@@ -558,6 +589,7 @@ function evaluateRecruitDetailed(
         facilities: 0,
         league: 0,
         loyalty: 0,
+        wage: 0,
       },
     };
   }
@@ -675,14 +707,30 @@ function evaluateRecruitDetailed(
     detail: loyaltyDetail,
   });
 
+  // 6. Gehalt / Aufwandsentschädigung (ab Landesliga / Tier <= 6)
+  let wageDelta = 0;
+  if (hasContractsForTier(userLeague.tier)) {
+    const expectedWage = getExpectedMonthlyWage(player, userLeague.tier);
+    const effectiveOffer =
+      typeof offeredWage === 'number' ? offeredWage : expectedWage;
+    const wageEval = evaluateWageOfferBonus(effectiveOffer, expectedWage);
+    wageDelta = wageEval.delta;
+    factors.push({
+      label: userLeague.tier >= 5 ? 'Aufwandsentschädigung' : 'Gehaltsangebot',
+      impact: wageEval.impact,
+      detail: wageEval.detail,
+    });
+  }
+
   const rawChance =
     35 +
     playingTimeDelta +
     moodDelta +
     facilityDelta +
     leagueDelta +
-    loyaltyDelta;
-  const chancePercent = Math.round(clamp(rawChance, 5, 92));
+    loyaltyDelta +
+    wageDelta;
+  const chancePercent = Math.round(clamp(rawChance, 5, 94));
 
   return {
     chancePercent,
@@ -693,6 +741,7 @@ function evaluateRecruitDetailed(
       facilities: facilityDelta,
       league: leagueDelta,
       loyalty: loyaltyDelta,
+      wage: wageDelta,
     },
   };
 }
@@ -701,11 +750,13 @@ export function evaluateRecruitChance(
   state: GameState,
   targetClubId: string,
   playerId: string,
+  offeredWage?: number,
 ): { chancePercent: number; factors: RecruitFactor[] } {
   const { chancePercent, factors } = evaluateRecruitDetailed(
     state,
     targetClubId,
     playerId,
+    offeredWage,
   );
   return { chancePercent, factors };
 }
@@ -844,12 +895,15 @@ export function talkToPlayer(
   state: GameState,
   targetClubId: string,
   playerId: string,
+  offeredWage?: number,
+  contractSeasons = 2,
 ): { state: GameState; result: RecruitTalkResult } {
   const userClub = state.clubs[state.userClubId];
   const targetClub = state.clubs[targetClubId];
   const player = targetClub?.players.find((p) => p.id === playerId);
+  const userLeague = userClub ? state.leagues[userClub.leagueId] : undefined;
 
-  if (!userClub || !targetClub || !player) {
+  if (!userClub || !targetClub || !player || !userLeague) {
     return {
       state,
       result: {
@@ -866,7 +920,7 @@ export function talkToPlayer(
   const pendingList = state.pendingTransfers ?? [];
   const existingPending = pendingList.find((pt) => pt.playerId === playerId);
   if (existingPending) {
-    const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId);
+    const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId, offeredWage);
     const windowLabel =
       existingPending.targetWindow === 'winter'
         ? 'Wechselperiode II (Winter, ab 1. Januar)'
@@ -893,7 +947,7 @@ export function talkToPlayer(
       : remainingCooldown === 1
         ? 'Spieltag'
         : 'Spieltage';
-    const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId);
+    const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId, offeredWage);
     return {
       state,
       result: {
@@ -907,7 +961,16 @@ export function talkToPlayer(
     };
   }
 
-  const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId);
+  const hasContracts = hasContractsForTier(userLeague.tier);
+  const expectedWage = hasContracts
+    ? getExpectedMonthlyWage(player, userLeague.tier)
+    : 0;
+  const finalWage = hasContracts
+    ? Math.max(0, Math.round(offeredWage ?? expectedWage))
+    : 0;
+  const finalSeasons = hasContracts ? clamp(Math.round(contractSeasons), 1, 4) : undefined;
+
+  const evaluation = evaluateRecruitDetailed(state, targetClubId, playerId, finalWage);
   const accepted = Math.random() * 100 < evaluation.chancePercent;
   const currentTime = getCurrentTimeUnit(state);
   const updatedTalkedPlayerIds: Record<string, number> = {
@@ -918,12 +981,20 @@ export function talkToPlayer(
   if (accepted) {
     const currentWeek = usesWeeklyTime(state) ? state.currentWeek : 1;
     const windowStatus = getTransferWindowStatus(currentWeek);
+    const perceived = getPerceivedPlayerRating(player, state);
 
     if (windowStatus.isOpen) {
+      const evaluatedPlayer = applySigningEvaluationPhase(
+        player,
+        state,
+        perceived.estimatedRating,
+      );
       const movedPlayer: Player = {
-        ...player,
+        ...evaluatedPlayer,
         joinedSeason: state.season,
         isTrialist: false,
+        monthlyWage: finalWage,
+        contractSeasonsLeft: finalSeasons,
       };
 
       const updatedTargetClub: Club = {
@@ -937,17 +1008,20 @@ export function talkToPlayer(
         players: [...userClub.players, movedPlayer],
       };
 
-      const dialogue = buildAcceptanceDialogue(
-        userClub,
-        targetClub,
-        evaluation.deltas,
-      );
+      const dialogue =
+        hasContracts && evaluation.deltas.wage >= 12
+          ? `Euer Vertragsangebot (${finalWage.toLocaleString('de-DE')} €/Monat) zeigt mir echte Wertschätzung! Ich unterschreibe bei ${userClub.name} – wir sehen uns beim Training!`
+          : buildAcceptanceDialogue(userClub, targetClub, evaluation.deltas);
+
+      const wageInfo = hasContracts
+        ? ` (${finalWage.toLocaleString('de-DE')} €/Mo., ${finalSeasons} J.)`
+        : '';
 
       const newsItem = createNewsItem(
         state,
         'recruiting',
-        `Ablösefreier Wechsel: ${player.name} kommt!`,
-        `${userClub.name} hat ${player.name} (${player.position}, ${player.age} Jahre) von ${targetClub.name} überzeugt. Der Neuzugang verstärkt ab sofort den Kader (+1 Teamstimmung).`,
+        `Neuzugang: ${player.name} kommt!`,
+        `${userClub.name} hat ${player.name} (${player.position}, ${player.age} Jahre) von ${targetClub.name} verpflichtet${wageInfo}. In den ersten 4 Wochen zeigt sich im Training seine wahre Stärke.`,
       );
 
       return {
@@ -979,12 +1053,15 @@ export function talkToPlayer(
       playerId: player.id,
       playerName: player.name,
       position: player.position,
-      rating: player.rating,
+      rating: perceived.estimatedRating,
       age: player.age,
       fromClubId: targetClub.id,
       fromClubName: targetClub.name,
       targetWindow,
       agreedWeek: currentWeek,
+      offeredWage: hasContracts ? finalWage : undefined,
+      contractSeasons: finalSeasons,
+      estimatedRating: perceived.estimatedRating,
     };
 
     const dialogue = buildPreContractAcceptanceDialogue(
@@ -1002,7 +1079,7 @@ export function talkToPlayer(
       state,
       'recruiting',
       `Vorvertrag fix: ${player.name} kommt im ${windowSeasonLabel}!`,
-      `${userClub.name} hat sich mit ${player.name} (${player.position}, ${player.age} Jahre) von ${targetClub.name} auf einen ablösefreien Wechsel geeinigt. Da das Wechselfenster aktuell geschlossen ist, stößt er zum Start der ${windowStatus.nextWindowName} (${windowDateLabel}) zum Kader.`,
+      `${userClub.name} hat sich mit ${player.name} (${player.position}, ${player.age} Jahre) von ${targetClub.name} geeinigt. Da das Wechselfenster aktuell geschlossen ist, stößt er zum Start der ${windowStatus.nextWindowName} (${windowDateLabel}) zum Kader.`,
     );
 
     return {
@@ -1023,7 +1100,10 @@ export function talkToPlayer(
     };
   }
 
-  const dialogue = buildRejectionDialogue(targetClub, evaluation.deltas);
+  const dialogue =
+    hasContracts && evaluation.deltas.wage <= -12
+      ? `Bei eurem Gehaltsangebot (${finalWage.toLocaleString('de-DE')} €/Monat) kommen wir leider nicht zusammen. Da bleibe ich lieber bei ${targetClub.shortName}.`
+      : buildRejectionDialogue(targetClub, evaluation.deltas);
 
   return {
     state: {

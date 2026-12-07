@@ -3,6 +3,7 @@ import { ArrowRight, UserPlus, Users, X } from 'lucide-react';
 import type { Club, GameState, Player, Position } from '../engine/types';
 import { getClubAverageRating } from '../engine/generator';
 import { PERSONALITY_META } from '../engine/amateurSystem';
+import { getPerceivedPlayerRating } from '../engine/scouting';
 import { ClubCrestFromClub } from './ClubCrest';
 import { getMoodLabel, getPositionClass, getRoleClass } from './formatters';
 import '../styles/squad-modal.css';
@@ -257,9 +258,20 @@ function ClubSquadModalContent({
                       </td>
                       <td className="num tnum">{player.age}</td>
                       <td className="num">
-                        <span className={getRatingChipClass(player.rating, avgRating)}>
-                          {player.rating}
-                        </span>
+                        {(() => {
+                          const disp = isOwnClub
+                            ? player.rating
+                            : getPerceivedPlayerRating(player, state).estimatedRating;
+                          const isEst = !isOwnClub || (player.evaluationWeeksLeft ?? 0) > 0;
+                          return (
+                            <span
+                              className={getRatingChipClass(disp, avgRating)}
+                              title={isEst ? 'Einschätzung (tatsächliche Stärke erst nach 4 Wochen Training)' : undefined}
+                            >
+                              {isEst ? `~${disp}` : disp}
+                            </span>
+                          );
+                        })()}
                       </td>
                       <td className="num mono" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
                         {player.potentialMin}–{player.potentialMax}
@@ -291,6 +303,10 @@ function ClubSquadModalContent({
           <div className="squad-cards-mobile">
             {sortedPlayers.map((player) => {
               const personalityMeta = PERSONALITY_META[player.personality];
+              const disp = isOwnClub
+                ? player.rating
+                : getPerceivedPlayerRating(player, state).estimatedRating;
+              const isEst = !isOwnClub || (player.evaluationWeeksLeft ?? 0) > 0;
               return (
                 <article key={player.id} className="squad-player-card">
                   <div className="squad-player-card__top">
@@ -309,10 +325,10 @@ function ClubSquadModalContent({
                       </div>
                     </div>
                     <span
-                      className={`${getRatingChipClass(player.rating, avgRating)} squad-player-card__rating`}
-                      title={`Stärke ${player.rating}`}
+                      className={`${getRatingChipClass(disp, avgRating)} squad-player-card__rating`}
+                      title={isEst ? 'Einschätzung' : `Stärke ${disp}`}
                     >
-                      {player.rating}
+                      {isEst ? `~${disp}` : disp}
                     </span>
                   </div>
 

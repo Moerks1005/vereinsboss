@@ -50,6 +50,13 @@ export interface Player {
   unhappyWeeks?: number;
   wantsToLeave?: boolean;
   leaveReason?: string;
+  // Verträge & Aufwandsentschädigung (ab Landesliga / Tier <= 6)
+  monthlyWage?: number; // EUR pro Monat (0 im reinen Amateurfußball Tier 7-8)
+  contractSeasonsLeft?: number; // Restlaufzeit in Saisons
+  // Kennenlernphase / Bewertungs-Unsicherheit (erste 4 Wochen nach Verpflichtung)
+  trueRating?: number; // Tatsächliche Stärke (wird über 4 Wochen aufgedeckt)
+  initialEstimatedRating?: number; // Ursprüngliche Einschätzung bei Verpflichtung
+  evaluationWeeksLeft?: number; // 4..0 Wochen bis finale Stärke feststeht
 }
 
 export interface Facilities {
@@ -91,6 +98,8 @@ export interface MonthlyFinanceBreakdown {
   utilities: number;
   youthCosts: number;
   associationFees: number;
+  playerWages?: number;
+  scoutCosts?: number;
   totalIncome: number;
   totalExpenses: number;
   netMonthly: number;
@@ -123,8 +132,8 @@ export interface Club {
   teamMood: number; // 0-100
   facilities: Facilities;
   cash: number; // Vereinskasse in EUR (kann im Dispo negativ sein)
-  wageBudget: number; // 0 in Amateurligen (Tier 5-8)
-  transferBudget: number; // 0 in Amateurligen (Tier 5-8)
+  wageBudget: number; // 0 in Amateurligen (Tier 7-8)
+  transferBudget: number; // 0 in Amateurligen (Tier 7-8)
   reputation: number; // 1-100
   players: Player[];
   finances?: ClubFinances;
@@ -363,6 +372,9 @@ export interface PendingTransfer {
   fromClubName: string;
   targetWindow: 'summer' | 'winter';
   agreedWeek: number;
+  offeredWage?: number;
+  contractSeasons?: number;
+  estimatedRating?: number;
 }
 
 export interface FriendlyFixture {
@@ -401,6 +413,12 @@ export interface WeeklyTrainingReport {
     newRating: number;
     isWonderkid: boolean;
   }[];
+  evaluatedPlayers?: {
+    playerId: string;
+    playerName: string;
+    estimatedRating: number;
+    finalRating: number;
+  }[];
   injuries: {
     playerId: string;
     playerName: string;
@@ -412,13 +430,181 @@ export interface WeeklyTrainingReport {
 
 export interface ClubAlert {
   id: string;
-  type: 'player_unhappy' | 'youth_impatient' | 'finance_negative';
+  type:
+    | 'player_unhappy'
+    | 'youth_impatient'
+    | 'finance_negative'
+    | 'council_request'
+    | 'scout_report';
   severity: 'warning' | 'danger';
   title: string;
   message: string;
   actionLabel: string;
-  targetTab: 'squad' | 'youth' | 'club';
-  targetClubSubTab?: 'finances';
+  targetTab: 'squad' | 'youth' | 'club' | 'recruiting';
+  targetClubSubTab?: 'finances' | 'events' | 'history';
+}
+
+// --- Mannschaftsrat (Team Council) ---
+export type CouncilResponseChoice = 'full' | 'partial' | 'none';
+
+export interface TeamCouncilOption {
+  choice: CouncilResponseChoice;
+  label: string;
+  description: string;
+  cost: number;
+  moodDelta: number;
+  moraleDelta: number;
+  staminaDelta?: number;
+  formDelta?: number;
+  facilityBoost?: FacilityKey;
+}
+
+export interface TeamCouncilRequest {
+  id: string;
+  category:
+    | 'kits'
+    | 'training_gear'
+    | 'pitch'
+    | 'dressing_rooms'
+    | 'bonus'
+    | 'physio'
+    | 'team_trip'
+    | 'floodlights';
+  title: string;
+  spokespersonName: string;
+  message: string;
+  createdWeek: number;
+  expiresWeek: number;
+  options: Record<CouncilResponseChoice, TeamCouncilOption>;
+}
+
+// --- Senior Scouting (ab Landesliga / Tier <= 6) ---
+export type ScoutAgeFocus = 'any' | 'young' | 'prime' | 'experienced';
+export type ScoutScope = 'same_league' | 'neighboring' | 'higher_league';
+
+export interface ScoutAssignment {
+  id: string;
+  position: 'ALL' | Position;
+  ageFocus: ScoutAgeFocus;
+  scope: ScoutScope;
+  startedWeek: number;
+  completesAtWeek: number;
+}
+
+export interface SeniorScout {
+  id: string;
+  name: string;
+  level: 1 | 2 | 3; // 1 = Regional-Scout (±15%), 2 = Verbands-Scout (±10%), 3 = Chef-Scout (±5%)
+  title: string;
+  monthlyCost: number;
+  accuracyPercent: number; // max error % (15, 10, 5)
+  activeAssignment: ScoutAssignment | null;
+}
+
+export interface ScoutReportEntry {
+  playerId: string;
+  clubId: string;
+  clubName: string;
+  leagueName: string;
+  playerName: string;
+  position: Position;
+  age: number;
+  estimatedRating: number;
+  accuracyPercent: number;
+  playingTimeRole: PlayingTimeRole;
+  expectedWage: number;
+  recommendation: string;
+}
+
+export interface ScoutReport {
+  id: string;
+  scoutName: string;
+  scoutLevel: 1 | 2 | 3;
+  completedWeek: number;
+  season: number;
+  focusLabel: string;
+  entries: ScoutReportEntry[];
+}
+
+export interface ScoutedPlayerIntel {
+  estimatedRating: number;
+  accuracyPercent: number;
+  scoutedWeek: number;
+  scoutedSeason: number;
+}
+
+export interface SeniorScoutingState {
+  hiredScouts: SeniorScout[];
+  availableCandidates: Omit<SeniorScout, 'activeAssignment'>[];
+  reports: ScoutReport[];
+  scoutedPlayers: Record<string, ScoutedPlayerIntel>;
+}
+
+// --- Vereinshistorie & Rekorde ---
+export interface AllTimePlayerRecord {
+  playerId: string;
+  name: string;
+  position: Position;
+  joinedSeason: number;
+  lastSeason: number;
+  seasonsAtClub: number;
+  appearances: number;
+  starts: number;
+  goals: number;
+  assists: number;
+  yellowCards: number;
+  redCards: number;
+  peakRating: number;
+  isActive: boolean;
+}
+
+export interface MatchRecordEntry {
+  score: string;
+  opponent: string;
+  season: number;
+  matchday: number;
+  competition: string;
+  goalDiff: number;
+}
+
+export interface ClubRecords {
+  totalMatches: number;
+  totalWins: number;
+  totalDraws: number;
+  totalLosses: number;
+  totalGoalsFor: number;
+  totalGoalsAgainst: number;
+  highestWin: MatchRecordEntry | null;
+  highestLoss: MatchRecordEntry | null;
+  highestAttendance: {
+    attendance: number;
+    opponent: string;
+    season: number;
+    competition: string;
+  } | null;
+  bestLeagueTier: number;
+  bestLeagueName: string;
+  promotions: number;
+  relegations: number;
+  championships: number;
+  cupTitles: number;
+  longestWinStreak: number;
+  currentWinStreak: number;
+  longestUnbeatenStreak: number;
+  currentUnbeatenStreak: number;
+  mostGoalsInSeason: {
+    playerName: string;
+    goals: number;
+    season: number;
+    leagueName: string;
+  } | null;
+  mostAssistsInSeason: {
+    playerName: string;
+    assists: number;
+    season: number;
+    leagueName: string;
+  } | null;
+  playerStats: Record<string, AllTimePlayerRecord>;
 }
 
 export interface WeeklySummary {
@@ -482,6 +668,12 @@ export interface GameState {
   seasonAttendanceTotal: number;
   seasonHomeMatches: number;
   seasonNetIncome: number;
+  // Neue Systeme (v0.5.0)
+  activeCouncilRequest?: TeamCouncilRequest | null;
+  lastCouncilRequestWeek?: number;
+  scouting?: SeniorScoutingState;
+  clubRecords?: ClubRecords;
+  testModeEnabled?: boolean;
 }
 
 export interface DataPackExport {
@@ -517,4 +709,6 @@ export interface NewGameConfig {
   customStadiumName: string;
   primaryColor: string;
   secondaryColor: string;
+  testMode?: boolean;
+  relegationBattleSquad?: boolean;
 }

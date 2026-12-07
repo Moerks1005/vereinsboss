@@ -10,6 +10,8 @@ import type {
   SponsorProfile,
   SponsorSlotId,
 } from './types.ts';
+import { getClubMonthlyWages } from './contracts.ts';
+import { getClubMonthlyScoutCosts } from './scouting.ts';
 
 export const MEMBER_CAMPAIGN_COOLDOWN_WEEKS = 12;
 
@@ -226,13 +228,13 @@ export function getCampaignCooldownRemaining(state: GameState, club: Club): numb
 function getTierSponsorBaseMonthly(tier: number): number {
   const map: Record<number, number> = {
     8: 220,
-    7: 360,
-    6: 620,
-    5: 1_100,
-    4: 3_200,
-    3: 12_000,
-    2: 45_000,
-    1: 140_000,
+    7: 380,
+    6: 1_150,
+    5: 2_600,
+    4: 9_500,
+    3: 42_000,
+    2: 165_000,
+    1: 520_000,
   };
   return map[clamp(tier, 1, 8)] ?? 220;
 }
@@ -388,6 +390,7 @@ export function calculateMonthlyProjection(
   club: Club,
   tier: number,
   week: number,
+  scoutCosts = 0,
 ): MonthlyFinanceBreakdown {
   const clampedTier = clamp(tier, 1, 8);
   const finances = ensureClubFinances(club, clampedTier);
@@ -445,9 +448,20 @@ export function calculateMonthlyProjection(
   // 4. Verbandsabgaben, Versicherungen & Verwaltung
   const associationFees = Math.round(95 * tierCostScale);
 
+  // 5. Spielergehälter / Aufwandsentschädigungen (ab Landesliga / Tier <= 6)
+  const playerWages = getClubMonthlyWages(club, clampedTier);
+
+  // 6. Scouting-Kosten (ab Landesliga / Tier <= 6)
+  const cleanScoutCosts = Math.max(0, Math.round(scoutCosts));
+
   const totalIncome = memberIncome + sponsorIncome;
   const totalExpenses =
-    facilityMaintenance + utilities + youthCosts + associationFees;
+    facilityMaintenance +
+    utilities +
+    youthCosts +
+    associationFees +
+    playerWages +
+    cleanScoutCosts;
   const netMonthly = totalIncome - totalExpenses;
 
   return {
@@ -458,6 +472,8 @@ export function calculateMonthlyProjection(
     utilities,
     youthCosts,
     associationFees,
+    playerWages,
+    scoutCosts: cleanScoutCosts,
     totalIncome,
     totalExpenses,
     netMonthly,
@@ -482,7 +498,8 @@ export function runMonthlyFinanceSettlement(
 
   const tier = userLeague.tier;
   const finances = ensureClubFinances(userClub, tier);
-  const projection = calculateMonthlyProjection(userClub, tier, week);
+  const scoutCosts = getClubMonthlyScoutCosts(state);
+  const projection = calculateMonthlyProjection(userClub, tier, week, scoutCosts);
 
   // Organic member growth / churn based on rank, mood, clubhouse, youthPitch & feeTier
   const totalClubs = Math.max(2, userLeague.standings.length);

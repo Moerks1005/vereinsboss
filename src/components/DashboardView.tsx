@@ -59,6 +59,7 @@ export interface DashboardViewProps {
     tab: 'dashboard' | 'leagues' | 'squad' | 'youth' | 'recruiting' | 'club',
   ) => void;
   onJumpToRecruit?: (clubId: string) => void;
+  onOpenCouncilModal?: () => void;
 }
 
 type DashSubTab = 'week' | 'table' | 'news';
@@ -163,6 +164,7 @@ export function DashboardView({
   onStartNextSeason,
   onNavigate,
   onJumpToRecruit,
+  onOpenCouncilModal,
 }: DashboardViewProps) {
   const [subTab, setSubTab] = useState<DashSubTab>('week');
   const [inspectClubId, setInspectClubId] = useState<string | null>(null);
@@ -394,6 +396,43 @@ export function DashboardView({
 
   return (
     <>
+      {/* Active Team Council (Mannschaftsrat) Wish Banner */}
+      {state.activeCouncilRequest && (
+        <section
+          className="card"
+          style={{
+            padding: '10px 12px',
+            marginBottom: 8,
+            background: 'var(--accent-gold-soft)',
+            borderColor: 'var(--accent-gold-border)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 10,
+            flexWrap: 'wrap',
+          }}
+        >
+          <div style={{ minWidth: 0, flex: 1 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13.5 }}>
+              <Users size={15} />
+              <span>Mannschaftsrat: {state.activeCouncilRequest.title}</span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+              {state.activeCouncilRequest.message}
+            </div>
+          </div>
+          {onOpenCouncilModal && (
+            <button
+              type="button"
+              className="btn btn--primary btn--sm"
+              onClick={onOpenCouncilModal}
+            >
+              Entscheiden
+            </button>
+          )}
+        </section>
+      )}
+
       {/* Slimmer Club Hero Banner */}
       <section className="hero-banner hero-banner--compact">
         {/* Desktop Club Header (hidden on mobile where .mobile-topbar already shows club/league/KW) */}

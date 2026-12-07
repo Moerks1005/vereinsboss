@@ -2,8 +2,10 @@ import { useEffect } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
+  Binoculars,
   GraduationCap,
   TrendingDown,
+  Users,
   UserX,
   X,
 } from 'lucide-react';
@@ -21,6 +23,10 @@ function getAlertIcon(type: ClubAlert['type']) {
       return <TrendingDown size={18} />;
     case 'youth_impatient':
       return <GraduationCap size={18} />;
+    case 'council_request':
+      return <Users size={18} />;
+    case 'scout_report':
+      return <Binoculars size={18} />;
     case 'player_unhappy':
     default:
       return <UserX size={18} />;

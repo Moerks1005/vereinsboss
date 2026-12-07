@@ -41,9 +41,13 @@ import {
   getOverdraftLimit,
 } from '../engine/finances';
 import { exportDataPack } from '../engine/storage';
+import { getClubMonthlyWages, getTierContractStageLabel, hasContractsForTier } from '../engine/contracts';
+import { getClubMonthlyScoutCosts } from '../engine/scouting';
+import { getTeamCouncilMembers } from '../engine/teamCouncil';
+import { ClubHistoryView } from './ClubHistoryView';
 import { formatEuro, getMoodLabel } from './formatters';
 
-export type ClubSubTab = 'facilities' | 'finances' | 'events' | 'career';
+export type ClubSubTab = 'facilities' | 'finances' | 'events' | 'history' | 'career';
 
 interface ClubViewProps {
   state: GameState;
@@ -55,6 +59,8 @@ interface ClubViewProps {
   onAcceptSponsorOffer: (offerId: string) => void;
   onImportDataPack: (pack: DataPackExport) => void;
   onResetCareer: () => void;
+  onOpenCouncilModal: () => void;
+  onOpenTestMode: () => void;
   onNotify: (msg: string, isError?: boolean) => void;
 }
 
@@ -127,6 +133,8 @@ export function ClubView({
   onAcceptSponsorOffer,
   onImportDataPack,
   onResetCareer,
+  onOpenCouncilModal,
+  onOpenTestMode,
   onNotify,
 }: ClubViewProps) {
   const userClub = state.clubs[state.userClubId];
@@ -141,11 +149,15 @@ export function ClubView({
   const moodInfo = getMoodLabel(userClub.teamMood);
 
   const finances = ensureClubFinances(userClub, userLeague.tier);
+  const scoutCosts = getClubMonthlyScoutCosts(state);
   const monthlyProj = calculateMonthlyProjection(
     userClub,
     userLeague.tier,
     state.currentWeek ?? 1,
+    scoutCosts,
   );
+  const councilMembers = getTeamCouncilMembers(userClub);
+  const activeCouncil = state.activeCouncilRequest;
   const overdraftLimit = getOverdraftLimit(userLeague.tier);
   const isOverdrawn = userClub.cash < 0;
   const campaignCooldown = getCampaignCooldownRemaining(state, userClub);
@@ -198,7 +210,7 @@ export function ClubView({
   const handleConfirmReset = () => {
     if (
       window.confirm(
-        'Aktuelle Karriere wirklich löschen und eine neue Karriere in der Kreisliga starten?',
+        'Aktuelle Karriere wirklich löschen und eine neue Karriere starten?',
       )
     ) {
       onResetCareer();
@@ -253,14 +265,14 @@ export function ClubView({
         </div>
       </div>
 
-      {/* Compact 4 Sub-Tabs */}
+      {/* Compact 5 Sub-Tabs */}
       <nav
         className="segmented"
         role="tablist"
         aria-label="Vereinsbereiche"
         style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+          gridTemplateColumns: 'repeat(5, minmax(0, 1fr))',
           width: '100%',
         }}
       >
@@ -273,13 +285,13 @@ export function ClubView({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 4,
-            padding: '6px 4px',
-            fontSize: 12,
+            gap: 3,
+            padding: '6px 3px',
+            fontSize: 11.5,
           }}
           onClick={() => setActiveTab('finances')}
         >
-          <Coins size={13} aria-hidden="true" />
+          <Coins size={12} aria-hidden="true" />
           <span>Finanzen</span>
         </button>
 
@@ -292,13 +304,13 @@ export function ClubView({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 4,
-            padding: '6px 4px',
-            fontSize: 12,
+            gap: 3,
+            padding: '6px 3px',
+            fontSize: 11.5,
           }}
           onClick={() => setActiveTab('facilities')}
         >
-          <Wrench size={13} aria-hidden="true" />
+          <Wrench size={12} aria-hidden="true" />
           <span>Anlage</span>
         </button>
 
@@ -311,26 +323,38 @@ export function ClubView({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 4,
-            padding: '6px 4px',
-            fontSize: 12,
+            gap: 3,
+            padding: '6px 3px',
+            fontSize: 11.5,
           }}
           onClick={() => setActiveTab('events')}
         >
-          <HeartHandshake size={13} aria-hidden="true" />
-          <span>Events</span>
-          <span
-            className={`pill tnum ${
-              moodInfo.tone === 'good'
-                ? 'pill--green'
-                : moodInfo.tone === 'mid'
-                  ? 'pill--gold'
-                  : 'pill--crimson'
-            }`}
-            style={{ fontSize: 10, padding: '0px 4px', lineHeight: 1.4 }}
-          >
-            {userClub.teamMood}
-          </span>
+          <HeartHandshake size={12} aria-hidden="true" />
+          <span>Team</span>
+          {activeCouncil && (
+            <span className="pill pill--gold" style={{ fontSize: 9.5, padding: '0px 4px' }}>
+              !
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'history'}
+          className={`segmented__btn ${activeTab === 'history' ? 'is-active' : ''}`}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: 3,
+            padding: '6px 3px',
+            fontSize: 11.5,
+          }}
+          onClick={() => setActiveTab('history')}
+        >
+          <History size={12} aria-hidden="true" />
+          <span>Historie</span>
         </button>
 
         <button
@@ -342,13 +366,13 @@ export function ClubView({
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: 4,
-            padding: '6px 4px',
-            fontSize: 12,
+            gap: 3,
+            padding: '6px 3px',
+            fontSize: 11.5,
           }}
           onClick={() => setActiveTab('career')}
         >
-          <History size={13} aria-hidden="true" />
+          <Building2 size={12} aria-hidden="true" />
           <span>Daten</span>
         </button>
       </nav>
@@ -468,10 +492,24 @@ export function ClubView({
                   <span style={{ color: 'var(--text-secondary)' }}>Jugendarbeit (U15–U19)</span>
                   <strong className="tnum">−{formatEuro(monthlyProj.youthCosts)}</strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
                   <span style={{ color: 'var(--text-secondary)' }}>Verband &amp; Spielbetrieb</span>
                   <strong className="tnum">−{formatEuro(monthlyProj.associationFees)}</strong>
                 </div>
+                {(monthlyProj.playerWages ?? 0) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 2 }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>
+                      {userLeague.tier >= 5 ? 'Aufwandsentschädigungen' : 'Spielergehälter'}
+                    </span>
+                    <strong className="tnum">−{formatEuro(monthlyProj.playerWages ?? 0)}</strong>
+                  </div>
+                )}
+                {(monthlyProj.scoutCosts ?? 0) > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span style={{ color: 'var(--text-secondary)' }}>Scouting-Abteilung</span>
+                    <strong className="tnum">−{formatEuro(monthlyProj.scoutCosts ?? 0)}</strong>
+                  </div>
+                )}
               </div>
             </div>
           </section>
@@ -903,248 +941,253 @@ export function ClubView({
         </section>
       )}
 
-      {/* TAB 2: TEAM-EVENTS (Compact Mood Strip + 3 Horizontal Event Rows) */}
+      {/* TAB 2: TEAM, MANNSCHAFTSRAT & EVENTS */}
       {activeTab === 'events' && (
-        <section
-          className="card"
-          style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}
-        >
-          {/* Compact Mood Strip */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-              }}
-            >
-              <span
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {/* Mannschaftsrat Card */}
+          <section className="card" style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <h2 className="card__title" style={{ fontSize: 14, margin: 0 }}>
+                <Users size={15} />
+                Mannschaftsrat
+              </h2>
+              <span className={`pill ${activeCouncil ? 'pill--gold' : 'pill--neutral'}`} style={{ fontSize: 11 }}>
+                {activeCouncil ? 'Offener Wunsch!' : 'Ruhig'}
+              </span>
+            </div>
+
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {councilMembers.map((m, idx) => (
+                <span key={m.id} className="pill pill--neutral" style={{ fontSize: 11.5 }}>
+                  {idx === 0 ? '© ' : ''}
+                  {m.name} ({m.position})
+                </span>
+              ))}
+            </div>
+
+            {activeCouncil ? (
+              <div
                 style={{
-                  display: 'inline-flex',
+                  padding: '10px 12px',
+                  borderRadius: 8,
+                  background: 'var(--accent-gold-soft)',
+                  border: '1px solid var(--accent-gold-border)',
+                  display: 'flex',
                   alignItems: 'center',
-                  gap: 6,
-                  fontWeight: 700,
-                  fontSize: 13.5,
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
                 }}
               >
-                <HeartHandshake size={15} aria-hidden="true" />
-                Teamstimmung <span className="tnum">{userClub.teamMood}/100</span>
-              </span>
-              <span
-                className={`pill ${
-                  moodInfo.tone === 'good'
-                    ? 'pill--green'
-                    : moodInfo.tone === 'mid'
-                      ? 'pill--gold'
-                      : 'pill--crimson'
-                }`}
-                style={{ fontSize: 11, padding: '1px 8px' }}
-              >
-                {moodInfo.text}
-              </span>
-            </div>
-            <div className="meter" style={{ height: 5 }}>
-              <div
-                className={`meter__fill ${
-                  moodInfo.tone === 'low'
-                    ? 'meter__fill--crimson'
-                    : moodInfo.tone === 'mid'
-                      ? 'meter__fill--gold'
-                      : ''
-                }`}
-                style={{ width: `${Math.min(100, Math.max(0, userClub.teamMood))}%` }}
-              />
-            </div>
-          </div>
-
-          {isEventOnCooldown && (
-            <div
-              className="info-banner info-banner--gold"
-              style={{ padding: '6px 10px', fontSize: 11.5, gap: 6 }}
-            >
-              <Info size={14} style={{ flexShrink: 0 }} />
-              <span>
-                <strong>Pause:</strong> Nächste Aktion in{' '}
-                <strong className="tnum">
-                  {eventCooldownRemaining}{' '}
-                  {isWeekly
-                    ? eventCooldownRemaining === 1
-                      ? 'Woche'
-                      : 'Wochen'
-                    : eventCooldownRemaining === 1
-                      ? 'Spieltag'
-                      : 'Spieltagen'}
-                </strong>
-                .
-              </span>
-            </div>
-          )}
-
-          {/* 3 Tight Horizontal Event Rows */}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-            {TEAM_EVENTS.map((ev) => {
-              const canAfford = userClub.cash >= ev.cost;
-              return (
-                <div
-                  key={ev.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    padding: '9px 10px',
-                    borderRadius: 'var(--radius-sm)',
-                    background: 'var(--bg-canvas)',
-                    border: '1px solid var(--border-subtle)',
-                  }}
-                >
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        flexWrap: 'wrap',
-                        gap: '2px 7px',
-                      }}
-                    >
-                      <span style={{ fontWeight: 700, fontSize: 13 }}>{ev.title}</span>
-                      <span
-                        style={{
-                          fontSize: 11.5,
-                          fontWeight: 600,
-                          color: 'var(--brand-accent)',
-                        }}
-                      >
-                        {ev.effect}
-                      </span>
-                    </div>
-                    <div
-                      style={{
-                        fontSize: 11.5,
-                        color: 'var(--text-secondary)',
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        marginTop: 2,
-                      }}
-                      title={ev.desc}
-                    >
-                      {ev.desc}
-                    </div>
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <div style={{ fontWeight: 700, fontSize: 13 }}>{activeCouncil.title}</div>
+                  <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+                    {activeCouncil.message}
                   </div>
-
-                  <button
-                    type="button"
-                    className="btn btn--secondary btn--sm tnum"
-                    style={{ flexShrink: 0, padding: '6px 10px', fontSize: 12 }}
-                    disabled={!canAfford || isEventOnCooldown}
-                    onClick={() => onOrganizeEvent(ev.id)}
-                  >
-                    {isEventOnCooldown
-                      ? `Pause (${eventCooldownRemaining})`
-                      : formatEuro(ev.cost)}
-                  </button>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* TAB 3: KARRIERE & DATEN */}
-      {activeTab === 'career' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {/* Amateur vs Pro Mode Info */}
-          {userLeague.isAmateur ? (
-            <div className="info-banner" style={{ padding: '8px 11px', fontSize: 12, gap: 8 }}>
-              <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-              <div>
-                <strong>Amateur-Modus ({userLeague.name}):</strong> Kein Gehalts-/Transferbudget –
-                Stimmung &amp; Sportplatz überzeugen Spieler.
-              </div>
-            </div>
-          ) : (
-            <div
-              className="info-banner info-banner--gold"
-              style={{ padding: '8px 11px', fontSize: 12, gap: 8 }}
-            >
-              <Building2 size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-              <div>
-                <strong>Profi-Modus ({userLeague.name}):</strong> Gehalt{' '}
-                <strong className="tnum">{formatEuro(userClub.wageBudget)}</strong> · Transfer{' '}
-                <strong className="tnum">{formatEuro(userClub.transferBudget)}</strong>
-              </div>
-            </div>
-          )}
-
-          {/* Season History */}
-          <section className="card card--flush">
-            <div
-              className="card__header"
-              style={{
-                padding: '9px 12px',
-                marginBottom: 0,
-                borderBottom: '1px solid var(--border-subtle)',
-              }}
-            >
-              <h2 className="card__title" style={{ fontSize: 14 }}>
-                <History size={15} />
-                Vereinschronik
-              </h2>
-              <span className="pill pill--neutral tnum" style={{ fontSize: 11 }}>
-                {state.history.length} Saisons
-              </span>
-            </div>
-
-            {state.history.length === 0 ? (
-              <div className="empty-state" style={{ padding: '12px', fontSize: 12 }}>
-                Noch keine abgeschlossene Saison – Bilanz folgt nach dem Saisonende.
+                <button
+                  type="button"
+                  className="btn btn--primary btn--sm"
+                  onClick={onOpenCouncilModal}
+                >
+                  Wunsch beantworten
+                </button>
               </div>
             ) : (
-              <div className="table-wrap">
-                <table className="data-table">
-                  <thead>
-                    <tr>
-                      <th>Saison</th>
-                      <th>Liga</th>
-                      <th className="num">Pl.</th>
-                      <th className="num">Pkt</th>
-                      <th>Ergebnis</th>
-                      <th className="hide-sm">Pokal</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {state.history
-                      .slice()
-                      .reverse()
-                      .map((h) => (
-                        <tr key={h.season}>
-                          <td className="tnum" style={{ fontWeight: 600 }}>
-                            S{h.season}
-                          </td>
-                          <td>{h.leagueName}</td>
-                          <td className="num tnum">{h.finalPosition}.</td>
-                          <td className="num tnum">{h.points}</td>
-                          <td>
-                            {h.promoted ? (
-                              <span className="pill pill--green">Aufstieg</span>
-                            ) : h.relegated ? (
-                              <span className="pill pill--crimson">Abstieg</span>
-                            ) : (
-                              <span className="pill pill--neutral">Klassenerhalt</span>
-                            )}
-                          </td>
-                          <td className="hide-sm">{h.cupResult}</td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Der Mannschaftsrat meldet sich regelmäßig mit Wünschen der Truppe (Trikots,
+                Trainingsmaterial, Rasenpflege, Prämien). Deine Entscheidungen beeinflussen die
+                Stimmung direkt!
               </div>
             )}
           </section>
 
-          {/* Data Pack & Save Management */}
+          <section
+            className="card"
+            style={{ padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}
+          >
+            {/* Compact Mood Strip */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                }}
+              >
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontWeight: 700,
+                    fontSize: 13.5,
+                  }}
+                >
+                  <HeartHandshake size={15} aria-hidden="true" />
+                  Teamstimmung <span className="tnum">{userClub.teamMood}/100</span>
+                </span>
+                <span
+                  className={`pill ${
+                    moodInfo.tone === 'good'
+                      ? 'pill--green'
+                      : moodInfo.tone === 'mid'
+                        ? 'pill--gold'
+                        : 'pill--crimson'
+                  }`}
+                  style={{ fontSize: 11, padding: '1px 8px' }}
+                >
+                  {moodInfo.text}
+                </span>
+              </div>
+              <div className="meter" style={{ height: 5 }}>
+                <div
+                  className={`meter__fill ${
+                    moodInfo.tone === 'low'
+                      ? 'meter__fill--crimson'
+                      : moodInfo.tone === 'mid'
+                        ? 'meter__fill--gold'
+                        : ''
+                  }`}
+                  style={{ width: `${Math.min(100, Math.max(0, userClub.teamMood))}%` }}
+                />
+              </div>
+            </div>
+
+            {isEventOnCooldown && (
+              <div
+                className="info-banner info-banner--gold"
+                style={{ padding: '6px 10px', fontSize: 11.5, gap: 6 }}
+              >
+                <Info size={14} style={{ flexShrink: 0 }} />
+                <span>
+                  <strong>Pause:</strong> Nächste Aktion in{' '}
+                  <strong className="tnum">
+                    {eventCooldownRemaining}{' '}
+                    {isWeekly
+                      ? eventCooldownRemaining === 1
+                        ? 'Woche'
+                        : 'Wochen'
+                      : eventCooldownRemaining === 1
+                        ? 'Spieltag'
+                        : 'Spieltagen'}
+                  </strong>
+                  .
+                </span>
+              </div>
+            )}
+
+            {/* 3 Tight Horizontal Event Rows */}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
+              {TEAM_EVENTS.map((ev) => {
+                const canAfford = userClub.cash >= ev.cost;
+                return (
+                  <div
+                    key={ev.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      padding: '9px 10px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--bg-canvas)',
+                      border: '1px solid var(--border-subtle)',
+                    }}
+                  >
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          flexWrap: 'wrap',
+                          gap: '2px 7px',
+                        }}
+                      >
+                        <span style={{ fontWeight: 700, fontSize: 13 }}>{ev.title}</span>
+                        <span
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 600,
+                            color: 'var(--brand-accent)',
+                          }}
+                        >
+                          {ev.effect}
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          fontSize: 11.5,
+                          color: 'var(--text-secondary)',
+                          whiteSpace: 'nowrap',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          marginTop: 2,
+                        }}
+                        title={ev.desc}
+                      >
+                        {ev.desc}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="btn btn--secondary btn--sm tnum"
+                      style={{ flexShrink: 0, padding: '6px 10px', fontSize: 12 }}
+                      disabled={!canAfford || isEventOnCooldown}
+                      onClick={() => onOrganizeEvent(ev.id)}
+                    >
+                      {isEventOnCooldown
+                        ? `Pause (${eventCooldownRemaining})`
+                        : formatEuro(ev.cost)}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 3: VEREINSHISTORIE & REKORDE */}
+      {activeTab === 'history' && <ClubHistoryView state={state} />}
+
+      {/* TAB 4: DATEN, STATUS & TESTMODUS */}
+      {activeTab === 'career' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {/* Contract & League Tier Stage Info */}
+          <div
+            className={`info-banner ${hasContractsForTier(userLeague.tier) ? 'info-banner--gold' : ''}`}
+            style={{ padding: '8px 11px', fontSize: 12, gap: 8 }}
+          >
+            {hasContractsForTier(userLeague.tier) ? (
+              <Building2 size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+            ) : (
+              <Info size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+            )}
+            <div>
+              <strong>
+                {getTierContractStageLabel(userLeague.tier)} ({userLeague.name}):
+              </strong>{' '}
+              {hasContractsForTier(userLeague.tier) ? (
+                <>
+                  Verträge &amp; Scouts freigeschaltet · Aktuelle Gehaltskosten:{' '}
+                  <strong className="tnum">
+                    {formatEuro(getClubMonthlyWages(userClub, userLeague.tier))}/Monat
+                  </strong>
+                  .
+                </>
+              ) : (
+                <>
+                  Kein Gehalt – Stimmung &amp; Sportplatz überzeugen Spieler. Ab der Landesliga
+                  werden Verträge &amp; Scouts freigeschaltet.
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Data Pack, Testmodus & Save Management */}
           <section className="card" style={{ padding: '10px 12px' }}>
             <div
               style={{
@@ -1156,12 +1199,12 @@ export function ClubView({
               }}
             >
               <h2 className="card__title" style={{ fontSize: 14 }}>
-                Datenpaket &amp; Spielstand
+                Datenpaket, Testmodus &amp; Spielstand
               </h2>
               <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>Auto-Save aktiv</span>
             </div>
 
-            <div className="action-row" style={{ gap: 6 }}>
+            <div className="action-row" style={{ gap: 6, flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className="btn btn--secondary btn--sm"
@@ -1188,6 +1231,15 @@ export function ClubView({
                 style={{ display: 'none' }}
                 onChange={handleFileChange}
               />
+
+              <button
+                type="button"
+                className={`btn btn--sm ${state.testModeEnabled ? 'btn--primary' : 'btn--secondary'}`}
+                style={{ fontSize: 12, padding: '6px 10px' }}
+                onClick={onOpenTestMode}
+              >
+                Testmodus {state.testModeEnabled ? '(Aktiv)' : ''}
+              </button>
 
               <button
                 type="button"
