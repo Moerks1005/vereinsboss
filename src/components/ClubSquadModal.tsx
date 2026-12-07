@@ -6,6 +6,7 @@ import { PERSONALITY_META } from '../engine/amateurSystem';
 import { getPerceivedPlayerRating } from '../engine/scouting';
 import { ClubCrestFromClub } from './ClubCrest';
 import { getMoodLabel, getPositionClass, getRoleClass } from './formatters';
+import { useBodyScrollLock } from './useBodyScrollLock';
 import '../styles/squad-modal.css';
 
 export interface ClubSquadModalProps {
@@ -99,17 +100,16 @@ function ClubSquadModalContent({
       });
   }, [club.players, posFilter]);
 
+  useBodyScrollLock(true);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose();
       }
     };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [onClose]);

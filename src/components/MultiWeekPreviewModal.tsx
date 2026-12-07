@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useBodyScrollLock } from './useBodyScrollLock';
 import {
   ArrowLeftRight,
   Calendar,
@@ -50,6 +51,8 @@ export function MultiWeekPreviewModal({
   // Keep selectedWeeks within bounds if currentWeek changes
   const effectiveWeeks = Math.max(1, Math.min(selectedWeeks, remainingWeeks));
 
+  useBodyScrollLock(isOpen);
+
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -57,11 +60,8 @@ export function MultiWeekPreviewModal({
         onClose();
       }
     };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);

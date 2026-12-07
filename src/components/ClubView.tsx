@@ -995,9 +995,9 @@ export function ClubView({
               </div>
             ) : (
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Der Mannschaftsrat meldet sich regelmäßig mit Wünschen der Truppe (Trikots,
-                Trainingsmaterial, Rasenpflege, Prämien). Deine Entscheidungen beeinflussen die
-                Stimmung direkt!
+                Der Mannschaftsrat meldet sich gelegentlich mit kleineren Wünschen (Kabinenparty,
+                Leibchen, Tape) sowie 1–2× pro Saison mit größeren Vorschlägen, die direkt
+                Bereiche deiner Sportanlage ausbauen.
               </div>
             )}
           </section>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { FastForward, FlaskConical, SkipForward, Trophy, X } from 'lucide-react';
 import type { GameState } from '../engine/types';
+import { useBodyScrollLock } from './useBodyScrollLock';
 
 export interface TestModeModalProps {
   state: GameState;
@@ -25,6 +26,8 @@ export function TestModeModal({
   const [selectedLeagueId, setSelectedLeagueId] = useState<string>(userClub.leagueId);
   const isEnabled = Boolean(state.testModeEnabled);
 
+  useBodyScrollLock(isOpen);
+
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -32,11 +35,8 @@ export function TestModeModal({
         onClose();
       }
     };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, onClose]);

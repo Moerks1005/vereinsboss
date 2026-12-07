@@ -323,6 +323,14 @@ function migrateGameState(rawState: GameState): GameState {
       typeof rawState.lastCouncilRequestWeek === 'number'
         ? rawState.lastCouncilRequestWeek
         : undefined,
+    councilMajorCountThisSeason:
+      typeof rawState.councilMajorCountThisSeason === 'number'
+        ? rawState.councilMajorCountThisSeason
+        : 0,
+    councilMinorCountThisSeason:
+      typeof rawState.councilMinorCountThisSeason === 'number'
+        ? rawState.councilMinorCountThisSeason
+        : 0,
     testModeEnabled: Boolean(rawState.testModeEnabled),
   };
 

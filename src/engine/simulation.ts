@@ -2975,6 +2975,8 @@ export function startNextSeason(state: GameState): GameState {
   }
   next.activeCouncilRequest = null;
   next.lastCouncilRequestWeek = undefined;
+  next.councilMajorCountThisSeason = 0;
+  next.councilMinorCountThisSeason = 0;
 
   // Generate fresh round-robin fixtures and initial standings for all leagues
   for (const lid of next.leagueOrder) {

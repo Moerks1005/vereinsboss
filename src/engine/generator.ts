@@ -866,6 +866,8 @@ export function createInitialGameState(config: NewGameConfig): GameState {
     seasonNetIncome: 0,
     activeCouncilRequest: null,
     lastCouncilRequestWeek: undefined,
+    councilMajorCountThisSeason: 0,
+    councilMinorCountThisSeason: 0,
     scouting,
     clubRecords,
     testModeEnabled: Boolean(config.testMode),

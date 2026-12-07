@@ -461,11 +461,14 @@ export interface TeamCouncilOption {
 
 export interface TeamCouncilRequest {
   id: string;
+  scope?: 'minor' | 'major';
   category:
     | 'kits'
     | 'training_gear'
     | 'pitch'
     | 'dressing_rooms'
+    | 'clubhouse'
+    | 'youth_pitch'
     | 'bonus'
     | 'physio'
     | 'team_trip'
@@ -671,6 +674,8 @@ export interface GameState {
   // Neue Systeme (v0.5.0)
   activeCouncilRequest?: TeamCouncilRequest | null;
   lastCouncilRequestWeek?: number;
+  councilMajorCountThisSeason?: number;
+  councilMinorCountThisSeason?: number;
   scouting?: SeniorScoutingState;
   clubRecords?: ClubRecords;
   testModeEnabled?: boolean;

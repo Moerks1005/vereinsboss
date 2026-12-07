@@ -9,6 +9,7 @@ import {
   Trophy,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import './App.css';
 import type {
@@ -227,6 +228,10 @@ export default function App() {
     };
   }, [toast]);
 
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [activeTab]);
+
   const handleStartCareer = useCallback(
     (config: NewGameConfig) => {
       const next = createInitialGameState(config);
@@ -405,7 +410,7 @@ export default function App() {
       const next = releasePlayer(gameState, playerId);
       setGameState(next);
       if (player) {
-        showToast(`${player.name} wurde freigestellt.`);
+        showToast(`${player.name} wurde freigestellt.`, false, 2400);
       }
     },
     [gameState, showToast],
@@ -1057,8 +1062,13 @@ export default function App() {
           className={`toast ${toast.isError ? 'toast--error' : ''}`}
           role="status"
           aria-live="polite"
+          title="Tippen zum Schließen"
+          onClick={() => setToast(null)}
         >
-          {toast.message}
+          <span>{toast.message}</span>
+          <span className="toast__close" aria-hidden="true">
+            <X size={15} />
+          </span>
         </div>
       )}
     </>

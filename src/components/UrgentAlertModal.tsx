@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ClubAlert } from '../engine/types';
+import { useBodyScrollLock } from './useBodyScrollLock';
 
 export interface UrgentAlertModalProps {
   alerts: ClubAlert[];
@@ -38,6 +39,8 @@ export function UrgentAlertModal({
   onClose,
   onNavigateAlert,
 }: UrgentAlertModalProps) {
+  useBodyScrollLock(alerts.length > 0);
+
   useEffect(() => {
     if (alerts.length === 0) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -45,11 +48,8 @@ export function UrgentAlertModal({
         onClose();
       }
     };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [alerts.length, onClose]);

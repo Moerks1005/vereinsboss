@@ -108,6 +108,8 @@ export function testModeSwitchLeague(
   next.recentMoodEvents = [];
   next.activeCouncilRequest = null;
   next.lastCouncilRequestWeek = undefined;
+  next.councilMajorCountThisSeason = 0;
+  next.councilMinorCountThisSeason = 0;
   next.seasonAttendanceTotal = 0;
   next.seasonHomeMatches = 0;
   next.seasonNetIncome = 0;

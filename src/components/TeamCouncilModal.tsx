@@ -1,7 +1,18 @@
 import { useEffect } from 'react';
-import { CheckCircle2, Coins, Handshake, ShieldAlert, Users, X, XCircle } from 'lucide-react';
+import {
+  Building2,
+  CheckCircle2,
+  Coins,
+  Handshake,
+  ShieldAlert,
+  Users,
+  X,
+  XCircle,
+} from 'lucide-react';
+import { FACILITY_META } from '../engine/amateurSystem';
 import type { CouncilResponseChoice, GameState } from '../engine/types';
 import { formatEuro } from './formatters';
+import { useBodyScrollLock } from './useBodyScrollLock';
 
 export interface TeamCouncilModalProps {
   state: GameState;
@@ -19,6 +30,8 @@ export function TeamCouncilModal({
   const request = state.activeCouncilRequest;
   const userClub = state.clubs[state.userClubId];
 
+  useBodyScrollLock(isOpen && Boolean(request));
+
   useEffect(() => {
     if (!isOpen || !request) return;
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -26,11 +39,8 @@ export function TeamCouncilModal({
         onClose();
       }
     };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, request, onClose]);
@@ -38,6 +48,8 @@ export function TeamCouncilModal({
   if (!isOpen || !request || !userClub) return null;
 
   const isOverdrawn = userClub.cash < 0;
+  const isMajor =
+    request.scope === 'major' || Boolean(request.options.full.facilityBoost);
   const choices: CouncilResponseChoice[] = ['full', 'partial', 'none'];
 
   return (
@@ -56,10 +68,15 @@ export function TeamCouncilModal({
       >
         <div className="modal-panel__header">
           <div>
-            <span className="pill pill--gold" style={{ marginBottom: 6 }}>
-              <Users size={13} />
-              <span>Mannschaftsrat</span>
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+              <span className="pill pill--gold">
+                <Users size={13} />
+                <span>Mannschaftsrat</span>
+              </span>
+              <span className={`pill ${isMajor ? 'pill--green' : 'pill--neutral'}`} style={{ fontSize: 11 }}>
+                {isMajor ? 'Große Anfrage · Vereinsgelände' : 'Kleine Anfrage'}
+              </span>
+            </div>
             <h2 id="council-modal-title" style={{ fontSize: 18, fontWeight: 700, margin: 0 }}>
               {request.title}
             </h2>
@@ -166,6 +183,14 @@ export function TeamCouncilModal({
                       <span className={`pill ${opt.moraleDelta >= 0 ? 'pill--green' : 'pill--crimson'} tnum`}>
                         Moral {moraleSign}
                       </span>
+                      {opt.facilityBoost && (
+                        <span className="pill pill--green tnum">
+                          <Building2 size={12} />
+                          {userClub.facilities[opt.facilityBoost] < 10
+                            ? `${FACILITY_META[opt.facilityBoost].label} Stufe ${userClub.facilities[opt.facilityBoost]} → ${userClub.facilities[opt.facilityBoost] + 1}`
+                            : `${FACILITY_META[opt.facilityBoost].label} (Max)`}
+                        </span>
+                      )}
                       {opt.staminaDelta && (
                         <span className="pill pill--green tnum">Frische +{opt.staminaDelta}%</span>
                       )}
