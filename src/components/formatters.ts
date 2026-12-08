@@ -39,7 +39,8 @@ export function getMoodLabel(mood: number): { text: string; tone: 'good' | 'mid'
 }
 
 export function getLoyaltyLabel(loyalty: number): string {
-  if (loyalty >= 80) return 'Urgestein';
+  if (loyalty >= 100) return 'Urgestein';
+  if (loyalty >= 80) return 'Tief verwurzelt';
   if (loyalty >= 60) return 'Vereinstreu';
   if (loyalty >= 40) return 'Offen';
   return 'Wechselwillig';

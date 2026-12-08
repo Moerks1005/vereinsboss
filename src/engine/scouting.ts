@@ -101,11 +101,19 @@ export function applySigningEvaluationPhase(
       ? clamp(Math.round(precomputedEstimate), 10, 95)
       : getPerceivedPlayerRating(player, state).estimatedRating;
 
+  // New signings start with a fresh club-entry loyalty (preserving individual/personality tendency)
+  // so loyalty builds up over 3-5 seasons at the new club before reaching Urgestein (100).
+  let entryLoyalty = Math.round(player.loyalty * 0.4 + 22 + Math.floor(Math.random() * 14));
+  if (player.personality === 'Lokalpatriot') entryLoyalty += 8;
+  else if (player.personality === 'Teamplayer' || player.personality === 'Anführer') entryLoyalty += 4;
+  else if (player.personality === 'Egoist' || player.personality === 'Systemsprenger') entryLoyalty -= 8;
+
   return {
     ...player,
     trueRating: trueVal,
     initialEstimatedRating: estimated,
     rating: estimated,
+    loyalty: clamp(entryLoyalty, 18, 65),
     evaluationWeeksLeft: 4,
   };
 }

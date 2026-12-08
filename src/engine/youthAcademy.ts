@@ -740,7 +740,7 @@ export function promoteYouthPlayerToFirstTeam(
     potentialMin: foundPlayer.potentialMin,
     potentialMax: foundPlayer.potentialMax,
     truePotential: foundPlayer.truePotential,
-    loyalty: randInt(72, 95),
+    loyalty: randInt(58, 76),
     personality: foundPlayer.personality,
     form: clamp(foundPlayer.form + 4, 40, 99),
     appearances: 0,

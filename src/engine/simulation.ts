@@ -1394,7 +1394,7 @@ function runWeeklyTraining(state: GameState, week: number): WeeklyTrainingReport
           addNews(
             state,
             `Einschätzung abgeschlossen: ${p.name} (Stärke ${p.rating})`,
-            `Nach 4 Wochen im Training steht die echte Stärke von ${p.name} fest: ${p.rating} (ursprüngliche Einschätzung: ${initialEst}, ${deltaLabel}).`,
+            `Nach 4 Wochen im Training stehen echte Stärke (${p.rating}, Einschätzung: ${initialEst}, ${deltaLabel}) und Potenzial (${p.potentialMin}–${p.potentialMax}) von ${p.name} fest.`,
             'club',
           );
         } else {
@@ -1608,6 +1608,46 @@ interface SeniorDepartureCheckResult {
   }[];
 }
 
+/**
+ * Gradually evolves player loyalty (Treue) over time at their current club.
+ * Called every 4 weeks (~13 ticks per 52-week season) so players starting at
+ * 25–65 reach max loyalty (100 = Urgestein) after roughly 3–5 seasons.
+ */
+function evolveClubPlayersLoyalty(state: GameState, currentWeek: number): void {
+  if (currentWeek % 5 !== 0) return;
+  const isBonusTick = currentWeek % 15 === 0;
+  const isSlowTick = currentWeek % 10 === 0;
+
+  for (const club of Object.values(state.clubs)) {
+    for (const p of club.players) {
+      const morale = getPlayerMorale(p);
+      if (p.wantsToLeave || morale < 38) {
+        if (morale < 30 && isSlowTick) {
+          p.loyalty = clamp(p.loyalty - 1, 15, 100);
+        }
+        continue;
+      }
+
+      let gain = 0;
+      if (p.personality === 'Egoist' || p.personality === 'Systemsprenger') {
+        gain = isSlowTick ? 1 : 0; // ~5/season
+      } else if (
+        p.personality === 'Lokalpatriot' ||
+        p.personality === 'Teamplayer' ||
+        p.personality === 'Anführer'
+      ) {
+        gain = 1 + (isBonusTick ? 1 : 0); // ~13/season -> max in ~3 seasons
+      } else {
+        gain = 1; // ~10/season -> max in ~4-5 seasons
+      }
+
+      if (gain > 0 && p.loyalty < 100) {
+        p.loyalty = clamp(p.loyalty + gain, 15, 100);
+      }
+    }
+  }
+}
+
 function evaluateSeniorMoraleAndDepartures(
   state: GameState,
   isTransferWindowOpen: boolean,
@@ -1631,27 +1671,46 @@ function evaluateSeniorMoraleAndDepartures(
   for (const p of userClub.players) {
     let morale = getPlayerMorale(p);
     const stamina = getPlayerStamina(p);
+    const isUrgestein = p.loyalty >= 100;
+    const isVolatile = p.personality === 'Egoist' || p.personality === 'Systemsprenger';
+    const isLoyalType = p.personality === 'Teamplayer' || p.personality === 'Lokalpatriot';
 
     // 1. Playing time impact (only after at least 4 matches played)
+    // Personality has a major impact on whether a player accepts sitting on the bench.
     const isBenchwarmer = clubMatches >= 4 && p.playingTimeRole === 'Bankdrücker';
     if (clubMatches >= 4) {
       if (p.playingTimeRole === 'Stammspieler') {
         morale += 1;
       } else if (p.playingTimeRole === 'Bankdrücker') {
-        let benchDrop = 3;
-        if (p.personality === 'Egoist' || p.personality === 'Systemsprenger') {
-          benchDrop += 2;
-        } else if (p.personality === 'Lokalpatriot' || p.personality === 'Teamplayer') {
-          benchDrop -= 1;
+        let benchDrop = 2;
+        if (p.personality === 'Systemsprenger') {
+          benchDrop = 6;
+        } else if (p.personality === 'Egoist') {
+          benchDrop = 5;
+        } else if (p.personality === 'Teamplayer') {
+          // Teamplayer ordnet sich für die Mannschaft unter
+          benchDrop = userClub.teamMood < 55 ? 1 : 0;
+        } else if (p.personality === 'Lokalpatriot') {
+          benchDrop = p.loyalty >= 75 ? 0 : 1;
+        } else {
+          // Anführer, Trainingsweltmeister, Spaßvogel
+          if (p.loyalty >= 90) benchDrop = 0;
+          else if (p.loyalty >= 70) benchDrop = 1;
         }
-        if (p.loyalty >= 80) benchDrop -= 1;
-        morale -= Math.max(1, benchDrop);
+
+        if (isVolatile && p.loyalty >= 80) {
+          benchDrop = Math.max(2, benchDrop - 1);
+        }
+        if (isUrgestein) {
+          benchDrop = 0;
+        }
+        morale -= benchDrop;
       }
     }
 
     // 2. Team mood / chemistry influence
     if (userClub.teamMood < 48) {
-      morale -= 2;
+      morale -= isUrgestein ? 1 : 2;
     } else if (userClub.teamMood >= 78) {
       morale += 1;
     }
@@ -1659,10 +1718,10 @@ function evaluateSeniorMoraleAndDepartures(
     // 3. Overqualification (player is clearly too good for this league tier)
     const trueRating = p.trueRating ?? p.rating;
     const isOverqualified = tier > 1 && trueRating >= tierStarterAvg + 7;
-    if (isOverqualified) {
+    if (isOverqualified && !isUrgestein) {
       const loyaltyShield =
-        p.loyalty >= 86 || p.personality === 'Lokalpatriot' ? 1 : 0;
-      const ambDrop = 2 - loyaltyShield;
+        p.loyalty >= 82 || p.personality === 'Lokalpatriot' ? 2 : p.loyalty >= 65 ? 1 : 0;
+      const ambDrop = Math.max(0, 2 - loyaltyShield);
       if (ambDrop > 0) {
         morale -= ambDrop;
       }
@@ -1672,9 +1731,10 @@ function evaluateSeniorMoraleAndDepartures(
     const underpaid = hasContracts && isPlayerUnderpaid(p, tier);
     const expectedWage = hasContracts ? getExpectedMonthlyWage(p, tier) : 0;
     if (underpaid) {
-      // Key players & starters feel underpayment more strongly
       const isKey = p.playingTimeRole === 'Stammspieler' || trueRating >= tierStarterAvg;
-      const wageDrop = isKey ? 3 : 2;
+      let wageDrop = isKey ? 3 : 2;
+      if (isUrgestein) wageDrop = 1;
+      else if (p.personality === 'Egoist') wageDrop += 1;
       morale -= wageDrop;
     }
 
@@ -1687,17 +1747,41 @@ function evaluateSeniorMoraleAndDepartures(
     p.morale = morale;
 
     // 6. Determine whether player wants to leave and why
+    // Higher loyalty delays or completely prevents transfer requests; Urgesteine stay loyal.
     const wasWantsToLeave = Boolean(p.wantsToLeave);
     let leaveReason: string | undefined;
-    if (underpaid && morale < 55) {
+
+    const benchMoraleThreshold = isVolatile
+      ? 56
+      : p.personality === 'Teamplayer'
+        ? 26
+        : p.personality === 'Lokalpatriot'
+          ? 30
+          : p.loyalty >= 80
+            ? 30
+            : p.loyalty >= 60
+              ? 38
+              : 45;
+
+    const benchImmune =
+      isUrgestein ||
+      (p.personality === 'Teamplayer' && p.loyalty >= 75) ||
+      (p.personality === 'Lokalpatriot' && p.loyalty >= 80);
+
+    const overqualImmune =
+      isUrgestein || p.loyalty >= 82 || p.personality === 'Lokalpatriot';
+
+    if (underpaid && morale < (isUrgestein ? 22 : isVolatile ? 60 : 52)) {
       leaveReason = `Unzufrieden mit dem Gehalt (erwartet ca. ${expectedWage.toLocaleString('de-DE')} €/Mo.) – Konkurrenten klopfen an`;
-    } else if (isOverqualified && morale < 60 && p.loyalty < 84) {
+    } else if (isOverqualified && !overqualImmune && morale < (isVolatile ? 66 : 58)) {
       leaveReason = 'Zu stark für diese Liga – sucht höhere Herausforderung';
-    } else if (isBenchwarmer && morale < 45) {
-      leaveReason = 'Unzufrieden mit zu wenig Spielzeit';
-    } else if (morale < 42 && userClub.teamMood < 52) {
+    } else if (isBenchwarmer && !benchImmune && morale < benchMoraleThreshold) {
+      leaveReason = isVolatile
+        ? 'Will unbedingt spielen – droht wegen Bankrolle mit sofortigem Abschied'
+        : 'Unzufrieden mit zu wenig Spielzeit';
+    } else if (!isUrgestein && morale < (p.loyalty >= 80 ? 28 : 40) && userClub.teamMood < 50) {
       leaveReason = 'Unzufrieden mit der Teamchemie – erwägt Wechsel zur Konkurrenz';
-    } else if (morale < 38) {
+    } else if (!isUrgestein && morale < (p.loyalty >= 85 ? 22 : isVolatile ? 44 : 36)) {
       leaveReason = 'Unzufrieden mit der eigenen Situation im Verein';
     }
 
@@ -1722,22 +1806,40 @@ function evaluateSeniorMoraleAndDepartures(
     }
 
     // 7. Roll actual departure (max 1 senior departure per week, min squad size 13)
+    // Patience (unhappy weeks before leaving) scales strongly with loyalty & personality.
+    let requiredUnhappyWeeks =
+      p.loyalty >= 90 ? 10 : p.loyalty >= 75 ? 7 : p.loyalty >= 55 ? 5 : 3;
+    if (isVolatile) requiredUnhappyWeeks = Math.max(2, requiredUnhappyWeeks - 1);
+    else if (isLoyalType) requiredUnhappyWeeks += 3;
+
     const canLeave =
       departures.length === 0 &&
       currentSquadSize > 13 &&
       p.wantsToLeave &&
-      (p.unhappyWeeks ?? 0) >= 3;
+      (p.unhappyWeeks ?? 0) >= requiredUnhappyWeeks;
 
     if (canLeave) {
       let leaveChance = 0;
       if (isTransferWindowOpen) {
         const moraleFactor = clamp((55 - morale) / 45, 0, 1) * 0.2;
-        const overqualBonus = isOverqualified ? 0.12 : 0;
-        const loyaltyBrake = p.loyalty >= 75 ? -0.08 : p.loyalty <= 35 ? 0.06 : 0;
-        leaveChance = clamp(0.12 + moraleFactor + overqualBonus + loyaltyBrake, 0.06, 0.38);
-      } else if (morale <= 20 && (p.unhappyWeeks ?? 0) >= 6) {
+        const overqualBonus = isOverqualified && !overqualImmune ? 0.1 : 0;
+        const loyaltyBrake =
+          p.loyalty >= 90
+            ? -0.14
+            : p.loyalty >= 75
+              ? -0.09
+              : p.loyalty <= 35
+                ? 0.06
+                : 0;
+        const personalityMod = isVolatile ? 0.08 : isLoyalType ? -0.05 : 0;
+        leaveChance = clamp(
+          0.12 + moraleFactor + overqualBonus + loyaltyBrake + personalityMod,
+          0.03,
+          0.42,
+        );
+      } else if (morale <= (isVolatile ? 28 : 18) && (p.unhappyWeeks ?? 0) >= requiredUnhappyWeeks + 3) {
         // Rare immediate amateur exit if deeply unhappy for a long time
-        leaveChance = 0.12;
+        leaveChance = isVolatile ? 0.16 : 0.08;
       }
 
       if (leaveChance > 0 && Math.random() < leaveChance) {
@@ -1759,6 +1861,7 @@ function evaluateSeniorMoraleAndDepartures(
 
         if (destClub) {
           p.joinedSeason = state.season;
+          p.loyalty = clamp(Math.round(p.loyalty * 0.4 + randInt(18, 34)), 18, 62);
           p.morale = 78;
           p.stamina = clamp(getPlayerStamina(p), 65, 100);
           p.unhappyWeeks = 0;
@@ -2201,6 +2304,7 @@ export function advanceWeek(state: GameState): GameState {
   const userClub = next.clubs[next.userClubId];
   const userLeague = next.leagues[userClub.leagueId];
   const prevCash = userClub.cash;
+  const moodBeforeWeek = userClub.teamMood;
 
   // Clear single-week mood event holders
   next.lastMoodEvent = null;
@@ -2518,12 +2622,38 @@ export function advanceWeek(state: GameState): GameState {
     }
   }
 
-  // f) Build WeeklySummary and advance week counter
+  // Evolve player loyalty smoothly over time at their club
+  evolveClubPlayersLoyalty(next, currentWeek);
+
+  // f) Build transparent mood breakdown & WeeklySummary
+  const moodAfterWeek = userClub.teamMood;
+  const totalMoodDelta = moodAfterWeek - moodBeforeWeek;
+  const moodBreakdown: { label: string; delta: number }[] = [];
+  if (trainingReport.moodDelta !== 0) {
+    moodBreakdown.push({ label: 'Training & Alltag', delta: trainingReport.moodDelta });
+  }
+  for (const rep of matchReports) {
+    if (rep.moodDelta !== 0) {
+      const label = rep.isCup ? 'Pokalspiel' : rep.isFriendly ? 'Testspiel' : 'Ligaspiel';
+      moodBreakdown.push({ label, delta: rep.moodDelta });
+    }
+  }
+  for (const ev of moodEvents) {
+    if (ev.moodDelta !== 0) {
+      moodBreakdown.push({ label: 'Kabinen-Ereignis', delta: ev.moodDelta });
+    }
+  }
+  if (councilRes.expiredMoodDelta !== 0) {
+    moodBreakdown.push({ label: 'Mannschaftsrat', delta: councilRes.expiredMoodDelta });
+  }
+
   const summary: WeeklySummary = {
     week: currentWeek,
     weekLabel: weekInfo.weekLabel,
     phaseLabel: weekInfo.phaseLabel,
     training: trainingReport,
+    totalMoodDelta,
+    moodBreakdown,
     matchReports,
     moodEvents,
     transferArrivals,

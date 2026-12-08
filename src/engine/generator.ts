@@ -168,9 +168,13 @@ export function generateSinglePlayer(
   const potentialMin = clamp(truePotential - randInt(1, uncertainty), rating, truePotential);
   const potentialMax = clamp(truePotential + randInt(1, uncertainty), truePotential, 99);
 
-  const loyalty = randInt(20, 95);
   const tierMid = (minR + maxR) / 2;
   const personality = rollPersonality(Boolean(isTrialist && rating > tierMid));
+  let loyaltyBase = randInt(25, 62);
+  if (personality === 'Lokalpatriot') loyaltyBase += 8;
+  else if (personality === 'Teamplayer' || personality === 'Anführer') loyaltyBase += 4;
+  else if (personality === 'Egoist' || personality === 'Systemsprenger') loyaltyBase -= 10;
+  const loyalty = clamp(loyaltyBase, 15, 68);
   const form = randInt(55, 82);
   const name = `${pickRandom(GERMAN_FIRST_NAMES)} ${pickRandom(GERMAN_LAST_NAMES)}`;
 

@@ -68,7 +68,7 @@ interface RecruitingViewProps {
   ) => void;
 }
 
-type RecruitSortKey = 'rating_desc' | 'rating_asc' | 'chance_desc' | 'age_asc' | 'potential_desc';
+type RecruitSortKey = 'rating_desc' | 'rating_asc' | 'chance_desc' | 'age_asc';
 
 function formatTrialistExpiry(season: number, expiresWeek: number): string {
   if (expiresWeek >= 1 && expiresWeek <= 52) {
@@ -220,8 +220,6 @@ export function RecruitingView({
           return b.chancePercent - a.chancePercent || b.estimatedRating - a.estimatedRating;
         case 'age_asc':
           return a.player.age - b.player.age || b.estimatedRating - a.estimatedRating;
-        case 'potential_desc':
-          return b.player.potentialMax - a.player.potentialMax || b.estimatedRating - a.estimatedRating;
         case 'rating_desc':
         default:
           return b.estimatedRating - a.estimatedRating;
@@ -505,8 +503,11 @@ export function RecruitingView({
                         >
                           ~{perceived.estimatedRating}
                         </span>
-                        <span className="mono">
-                          Pot. {p.potentialMin}–{p.potentialMax}
+                        <span
+                          className="mono"
+                          title="Potenzial wird erst nach der Kennenlernphase im Verein offengelegt"
+                        >
+                          Pot. ?
                         </span>
                         <span
                           className={`personality-badge personality-badge--${personalityMeta.moodTone}`}
@@ -630,7 +631,6 @@ export function RecruitingView({
                 <option value="rating_asc">Stärke: niedrig → hoch</option>
                 <option value="chance_desc">Wechselchance: hoch → niedrig</option>
                 <option value="age_asc">Alter: jung → alt</option>
-                <option value="potential_desc">Potenzial: hoch → niedrig</option>
               </select>
             </div>
 
@@ -829,8 +829,11 @@ export function RecruitingView({
                             >
                               ~{estimatedRating}
                             </span>
-                            <span className="mono">
-                              Pot. {player.potentialMin}–{player.potentialMax}
+                            <span
+                              className="mono"
+                              title="Potenzial wird erst nach der Kennenlernphase im Verein offengelegt"
+                            >
+                              Pot. ?
                             </span>
                             <span className={getRoleClass(player.playingTimeRole)}>
                               {player.playingTimeRole}

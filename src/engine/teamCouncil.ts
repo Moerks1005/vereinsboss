@@ -422,11 +422,11 @@ function buildMajorFacilityRequest(
 export function processWeeklyTeamCouncil(
   state: GameState,
   currentWeek: number,
-): { newRequest: TeamCouncilRequest | null; expiredNote: string | null } {
+): { newRequest: TeamCouncilRequest | null; expiredNote: string | null; expiredMoodDelta: number } {
   const userClub = state.clubs[state.userClubId];
   const userLeague = userClub ? state.leagues[userClub.leagueId] : undefined;
   if (!userClub || !userLeague) {
-    return { newRequest: null, expiredNote: null };
+    return { newRequest: null, expiredNote: null, expiredMoodDelta: 0 };
   }
 
   let expiredNote: string | null = null;
@@ -437,33 +437,35 @@ export function processWeeklyTeamCouncil(
     const isMajor = state.activeCouncilRequest.scope === 'major';
     const moodPenalty = isMajor ? 5 : 4;
     const moralePenalty = isMajor ? 4 : 3;
+    const prevMood = userClub.teamMood;
     userClub.teamMood = clamp(userClub.teamMood - moodPenalty, 15, 98);
+    const actualMoodDelta = userClub.teamMood - prevMood;
     for (const p of userClub.players) {
       p.morale = clamp((p.morale ?? 72) - moralePenalty, 10, 100);
     }
     state.activeCouncilRequest = null;
-    expiredNote = `Mannschaftsrat enttäuscht: Wunsch „${expiredTitle}“ blieb unbeantwortet (-${moodPenalty} Teamstimmung).`;
+    expiredNote = `Mannschaftsrat enttäuscht: Wunsch „${expiredTitle}“ blieb unbeantwortet (${actualMoodDelta} Teamstimmung).`;
     state.news.unshift({
       id: makeCouncilId(),
       season: state.season,
       matchday: state.matchday,
       title: `Mannschaftsrat enttäuscht (${expiredTitle})`,
-      body: `Der Wunsch des Mannschaftsrats blieb zu lange unbeantwortet. Die Mannschaft fühlt sich nicht gehört (-${moodPenalty} Teamstimmung).`,
+      body: `Der Wunsch des Mannschaftsrats blieb zu lange unbeantwortet. Die Mannschaft fühlt sich nicht gehört (${actualMoodDelta} Teamstimmung).`,
       category: 'club',
     });
     if (state.news.length > 30) state.news = state.news.slice(0, 30);
-    return { newRequest: null, expiredNote };
+    return { newRequest: null, expiredNote, expiredMoodDelta: actualMoodDelta };
   }
 
   // If a request is already active, don't spawn a second one
   if (state.activeCouncilRequest) {
-    return { newRequest: null, expiredNote: null };
+    return { newRequest: null, expiredNote: null, expiredMoodDelta: 0 };
   }
 
   // Only trigger during active season window (weeks 5..48) with at least 5 weeks cooldown
   const lastWeek = state.lastCouncilRequestWeek ?? 0;
   if (currentWeek < 5 || currentWeek > 48 || currentWeek - lastWeek < MIN_REQUEST_COOLDOWN_WEEKS) {
-    return { newRequest: null, expiredNote: null };
+    return { newRequest: null, expiredNote: null, expiredMoodDelta: 0 };
   }
 
   const majorCount = state.councilMajorCountThisSeason ?? 0;
@@ -491,20 +493,20 @@ export function processWeeklyTeamCouncil(
         state.activeCouncilRequest = majorReq;
         state.lastCouncilRequestWeek = currentWeek;
         state.councilMajorCountThisSeason = majorCount + 1;
-        return { newRequest: majorReq, expiredNote: null };
+        return { newRequest: majorReq, expiredNote: null, expiredMoodDelta: 0 };
       }
     }
   }
 
   // 2) Check for Minor Request (2-6x per season)
   if (minorCount >= MAX_MINOR_REQUESTS_PER_SEASON) {
-    return { newRequest: null, expiredNote: null };
+    return { newRequest: null, expiredNote: null, expiredMoodDelta: 0 };
   }
 
   const guaranteedMinor =
     (minorCount === 0 && currentWeek >= 15) || (minorCount < 2 && currentWeek >= 32);
   if (!guaranteedMinor && Math.random() >= 0.2) {
-    return { newRequest: null, expiredNote: null };
+    return { newRequest: null, expiredNote: null, expiredMoodDelta: 0 };
   }
 
   const minorReq = buildMinorRequest(userClub, userLeague.tier, spokesperson, currentWeek);
@@ -512,7 +514,7 @@ export function processWeeklyTeamCouncil(
   state.lastCouncilRequestWeek = currentWeek;
   state.councilMinorCountThisSeason = minorCount + 1;
 
-  return { newRequest: minorReq, expiredNote: null };
+  return { newRequest: minorReq, expiredNote: null, expiredMoodDelta: 0 };
 }
 
 /**

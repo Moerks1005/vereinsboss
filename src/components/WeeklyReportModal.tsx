@@ -84,8 +84,47 @@ export function WeeklyReportModal({
     const newTrialists: { weekLabel: string; text: string }[] = [];
     const notes: { weekLabel: string; text: string }[] = [];
 
+    const moodBreakdownMap = new Map<string, number>();
+
     for (const s of summaries) {
-      totalMoodDelta += s.training.moodDelta;
+      const weekNetMood =
+        typeof s.totalMoodDelta === 'number'
+          ? s.totalMoodDelta
+          : s.training.moodDelta +
+            s.matchReports.reduce((acc, rep) => acc + rep.moodDelta, 0) +
+            s.moodEvents.reduce((acc, ev) => acc + ev.moodDelta, 0);
+      totalMoodDelta += weekNetMood;
+
+      if (s.moodBreakdown && s.moodBreakdown.length > 0) {
+        for (const item of s.moodBreakdown) {
+          moodBreakdownMap.set(
+            item.label,
+            (moodBreakdownMap.get(item.label) ?? 0) + item.delta,
+          );
+        }
+      } else {
+        if (s.training.moodDelta !== 0) {
+          moodBreakdownMap.set(
+            'Training & Alltag',
+            (moodBreakdownMap.get('Training & Alltag') ?? 0) + s.training.moodDelta,
+          );
+        }
+        for (const rep of s.matchReports) {
+          if (rep.moodDelta !== 0) {
+            const label = rep.isCup ? 'Pokalspiel' : rep.isFriendly ? 'Testspiel' : 'Ligaspiel';
+            moodBreakdownMap.set(label, (moodBreakdownMap.get(label) ?? 0) + rep.moodDelta);
+          }
+        }
+        for (const ev of s.moodEvents) {
+          if (ev.moodDelta !== 0) {
+            moodBreakdownMap.set(
+              'Kabinen-Ereignis',
+              (moodBreakdownMap.get('Kabinen-Ereignis') ?? 0) + ev.moodDelta,
+            );
+          }
+        }
+      }
+
       totalFormDelta += s.training.formAvgDelta;
       for (const dev of s.training.developedPlayers) {
         developed.push({ weekLabel: s.weekLabel, ...dev });
@@ -119,11 +158,16 @@ export function WeeklyReportModal({
       }
     }
 
+    const moodBreakdown = Array.from(moodBreakdownMap.entries())
+      .filter(([, delta]) => delta !== 0)
+      .map(([label, delta]) => ({ label, delta }));
+
     const avgFormDelta =
       summaries.length > 0 ? Math.round(totalFormDelta / summaries.length) : 0;
 
     return {
       totalMoodDelta,
+      moodBreakdown,
       avgFormDelta,
       developed,
       injuries,
@@ -400,6 +444,57 @@ export function WeeklyReportModal({
                 </strong>
               </div>
             </div>
+
+            {aggregated.moodBreakdown.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '4px 8px',
+                  fontSize: 11.5,
+                  color: 'var(--text-secondary)',
+                  padding: '6px 10px',
+                  borderRadius: 8,
+                  background: 'var(--bg-canvas)',
+                  border: '1px solid var(--border-subtle)',
+                }}
+                className="tnum"
+              >
+                <strong style={{ color: 'var(--text-primary)' }}>Stimmungs-Bilanz:</strong>
+                {aggregated.moodBreakdown.map((item, idx) => (
+                  <span key={item.label} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    {idx > 0 && <span style={{ opacity: 0.45 }}>·</span>}
+                    <span>{item.label}</span>
+                    <strong
+                      style={{
+                        color:
+                          item.delta > 0
+                            ? 'var(--brand-accent)'
+                            : item.delta < 0
+                              ? 'var(--accent-crimson)'
+                              : 'var(--text-primary)',
+                      }}
+                    >
+                      {formatSigned(item.delta)}
+                    </strong>
+                  </span>
+                ))}
+                <span style={{ opacity: 0.45 }}>=</span>
+                <strong
+                  style={{
+                    color:
+                      aggregated.totalMoodDelta > 0
+                        ? 'var(--brand-accent)'
+                        : aggregated.totalMoodDelta < 0
+                          ? 'var(--accent-crimson)'
+                          : 'var(--text-primary)',
+                  }}
+                >
+                  Gesamt {formatSigned(aggregated.totalMoodDelta)}
+                </strong>
+              </div>
+            )}
 
             {/* 2b. Compact Monthly Finance Settlement (every 4 weeks) */}
             {aggregated.monthlyFinances.length > 0 && (

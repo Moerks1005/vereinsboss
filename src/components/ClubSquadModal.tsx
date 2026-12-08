@@ -273,8 +273,18 @@ function ClubSquadModalContent({
                           );
                         })()}
                       </td>
-                      <td className="num mono" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                        {player.potentialMin}–{player.potentialMax}
+                      <td
+                        className="num mono"
+                        style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}
+                        title={
+                          !isOwnClub || (player.evaluationWeeksLeft ?? 0) > 0
+                            ? 'Potenzial wird erst nach der Kennenlernphase im Verein offengelegt'
+                            : undefined
+                        }
+                      >
+                        {!isOwnClub || (player.evaluationWeeksLeft ?? 0) > 0
+                          ? '?'
+                          : `${player.potentialMin}–${player.potentialMax}`}
                       </td>
                       <td>
                         <span className={getRoleClass(player.playingTimeRole)}>
@@ -340,10 +350,16 @@ function ClubSquadModalContent({
                       <span className="squad-meta-sep" aria-hidden="true">
                         ·
                       </span>
-                      <span>
+                      <span
+                        title={
+                          isEst
+                            ? 'Potenzial wird erst nach der Kennenlernphase im Verein offengelegt'
+                            : undefined
+                        }
+                      >
                         Pot.{' '}
                         <span className="squad-meta-val">
-                          {player.potentialMin}–{player.potentialMax}
+                          {isEst ? '?' : `${player.potentialMin}–${player.potentialMax}`}
                         </span>
                       </span>
                     </div>

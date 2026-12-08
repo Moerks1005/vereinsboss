@@ -514,8 +514,16 @@ export function SquadView({
                         {isEvaluating ? `~${player.rating}` : player.rating}
                       </span>
                     </td>
-                    <td className="num mono" style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                      {player.potentialMin}–{player.potentialMax}
+                    <td
+                      className="num mono"
+                      style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}
+                      title={
+                        isEvaluating
+                          ? `Potenzial wird nach der Kennenlernphase (${player.evaluationWeeksLeft} Wo.) offengelegt`
+                          : undefined
+                      }
+                    >
+                      {isEvaluating ? '?' : `${player.potentialMin}–${player.potentialMax}`}
                     </td>
                     <td>
                       <span className={getRoleClass(player.playingTimeRole)}>
@@ -641,10 +649,16 @@ export function SquadView({
                       Alter <span className="squad-meta-val">{player.age}</span>
                     </span>
                     <span className="squad-meta-sep" aria-hidden="true">·</span>
-                    <span>
+                    <span
+                      title={
+                        isEvaluating
+                          ? `Potenzial wird nach der Kennenlernphase (${player.evaluationWeeksLeft} Wo.) offengelegt`
+                          : undefined
+                      }
+                    >
                       Pot.{' '}
                       <span className="squad-meta-val">
-                        {player.potentialMin}–{player.potentialMax}
+                        {isEvaluating ? '?' : `${player.potentialMin}–${player.potentialMax}`}
                       </span>
                     </span>
                     {contractsUnlocked && (

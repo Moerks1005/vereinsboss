@@ -615,6 +615,8 @@ export interface WeeklySummary {
   weekLabel: string;
   phaseLabel: string;
   training: WeeklyTrainingReport;
+  totalMoodDelta?: number;
+  moodBreakdown?: { label: string; delta: number }[];
   matchReports: UserMatchReport[];
   moodEvents: MoodEvent[];
   transferArrivals: string[];
